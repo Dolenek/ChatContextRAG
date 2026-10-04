@@ -3,6 +3,7 @@ from typing import Iterable, List, Sequence
 
 from psycopg.types.json import Jsonb
 
+from backend.ingestion_errors import IngestionSessionNotFoundError
 from backend.vector_models import NormalizedMessage
 
 
@@ -155,7 +156,9 @@ class RawMessageWriter:
         row = connection.execute(
             "SELECT status FROM ingestion_sessions WHERE id=%s FOR UPDATE", (session_id,)
         ).fetchone()
-        if not row or row[0] != "running":
+        if not row:
+            raise IngestionSessionNotFoundError()
+        if row[0] != "running":
             raise ValueError("Ingestion session is not running.")
 
     @staticmethod

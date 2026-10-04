@@ -162,6 +162,40 @@ test("Discord bot pause and resume reuse the encrypted token", async () => {
   assert.deepEqual(enabledWrites, [false, true]);
 });
 
+test("disconnect drains an active batch before destroying the client and rejects late fetches", async () => {
+  const importStarted = deferred();
+  const releaseImport = deferred();
+  const releaseFetch = deferred();
+  const stored = [];
+  const controller = createController({});
+  let destroyed = false;
+  controller.client = { destroy: () => { destroyed = true; } };
+  controller.updateCursor = async () => {};
+  controller.batcher.importMessages = async (_session, messages) => {
+    importStarted.resolve();
+    await releaseImport.promise;
+    stored.push(...messages);
+  };
+  controller.states.set("20", { tracking_enabled: true });
+  controller.batcher.add({ external_id: "1", content: "old" }, { conversation_id: "20" });
+  const active = controller.batcher.flush("20");
+  await importStarted.promise;
+  const lateMessage = controller.handleLiveMessage({
+    partial: true, channelId: "20", fetch: () => releaseFetch.promise,
+  });
+  const disconnecting = controller.disconnect(false);
+  assert.equal(destroyed, false);
+  releaseFetch.resolve({
+    id: "2", content: "too late", channelId: "20", author: { username: "Ada" },
+    attachments: new Map(), embeds: [], channel: { id: "20" },
+  });
+  await lateMessage;
+  releaseImport.resolve();
+  await Promise.all([active, disconnecting]);
+  assert.equal(destroyed, true);
+  assert.deepEqual(stored.map((message) => message.external_id), ["1"]);
+});
+
 function createController(api, tokenStore = { load: () => null, clear: () => {} }) {
   return new DiscordBotController({
     api: {

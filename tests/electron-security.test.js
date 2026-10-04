@@ -95,8 +95,13 @@ test("Electron dependency stays on the supported v43 release line", () => {
   const manifest = require(path.join(projectRoot, "package.json"));
   const lockfile = require(path.join(projectRoot, "package-lock.json"));
 
-  assert.equal(manifest.devDependencies.electron, "^43.1.1");
-  assert.equal(lockfile.packages["node_modules/electron"].version, "43.1.1");
+  for (const version of [
+    manifest.devDependencies.electron.replace(/^\^/, ""),
+    lockfile.packages["node_modules/electron"].version,
+  ]) {
+    assert.match(version, /^43\.\d+\.\d+$/);
+    assert.ok(Number(version.split(".")[1]) >= 5, "Electron must include the v43.5 security fixes");
+  }
 });
 
 test("sandboxed preload avoids unavailable Node built-ins", () => {

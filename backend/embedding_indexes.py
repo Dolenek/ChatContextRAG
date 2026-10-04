@@ -4,6 +4,7 @@ from typing import List, Optional
 
 import psycopg
 
+from backend.embedding_index_creator import PostgresEmbeddingIndexCreator
 from backend.models import EmbeddingIndexCreate, EmbeddingIndexUpdate, EmbeddingIndexView
 from backend.openai_gateway import ExternalIntegrationError
 from backend.provider_registry import ProviderRegistry
@@ -64,35 +65,10 @@ class PostgresEmbeddingIndexRepository:
 
     def create(self, request: EmbeddingIndexCreate) -> EmbeddingIndexView:
         self.ensure_schema()
-        provider = self.registry.create_embedding_provider(
-            request.provider_id, request.model, request.requested_dimensions,
+        creator = PostgresEmbeddingIndexCreator(
+            self.registry, self._connect, self._queue_all_messages, self.read_model_store,
         )
-        vector = provider.embed_texts(["Chat Context embedding dimension probe."])[0]
-        dimensions = len(vector)
-        if request.requested_dimensions and dimensions != request.requested_dimensions:
-            raise ValueError("Embedding provider returned a different vector dimension.")
-        if not 1 <= dimensions <= 4000:
-            raise ValueError("HNSW halfvec dimensions must be between 1 and 4000.")
-        index_id = str(uuid.uuid4())
-        with self._connect() as connection:
-            connection.execute(
-                """INSERT INTO embedding_indexes
-                   (id,name,provider_id,model,dimensions,requested_dimensions,status,auto_sync)
-                   VALUES (%s,%s,%s,%s,%s,%s,'building',%s)""",
-                (
-                    index_id, request.name, request.provider_id, request.model,
-                    dimensions, request.requested_dimensions, request.auto_sync,
-                ),
-            )
-            job_id = self._queue_all_messages(connection, index_id, "rebuild")
-            if not job_id:
-                connection.execute(
-                    "UPDATE embedding_indexes SET status='ready',updated_at=NOW() WHERE id=%s",
-                    (index_id,),
-                )
-            if self.read_model_store:
-                self.read_model_store.ensure_index_state(connection, index_id)
-        return self.get(index_id)
+        return self.get(creator.create(request))
 
     def list(self) -> List[EmbeddingIndexView]:
         self.ensure_schema()

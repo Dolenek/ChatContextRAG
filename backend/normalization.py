@@ -1,7 +1,6 @@
-import re
-import unicodedata
 from typing import Iterable, List, Optional
 
+from backend.message_text import normalize_inline_text, normalize_message_content
 from backend.models import SourceMessageInput
 from backend.vector_models import NormalizedMessage
 
@@ -32,17 +31,8 @@ class SourceMessageNormalizer:
             message_order=message.message_order,
         )
 
-    @staticmethod
-    def _normalize_inline_text(value: str) -> str:
-        normalized = unicodedata.normalize("NFKC", value)
-        return re.sub(r"\s+", " ", normalized).strip()
-
-    @staticmethod
-    def _normalize_content(value: str) -> str:
-        normalized = unicodedata.normalize("NFKC", value).replace("\r\n", "\n")
-        lines = [re.sub(r"[ \t]+", " ", line).strip() for line in normalized.split("\n")]
-        compact = "\n".join(lines)
-        return re.sub(r"\n{3,}", "\n\n", compact).strip()
+    _normalize_inline_text = staticmethod(normalize_inline_text)
+    _normalize_content = staticmethod(normalize_message_content)
 
     @staticmethod
     def _optional_identifier(value: Optional[str]) -> Optional[str]:

@@ -126,7 +126,7 @@ Kompletní přehled runtime režimů, datových toků a extension boundaries je 
 Lokální Electron workspace vyžaduje Node.js 24+, Python 3.12 přes Windows `py` launcher a Docker Desktop.
 
 ```powershell
-npm.cmd install
+npm.cmd ci
 py -3.12 -m pip install -r backend/requirements-dev.txt
 Copy-Item .env.example .env
 npm.cmd run --silent web:secrets

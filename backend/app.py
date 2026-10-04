@@ -19,6 +19,7 @@ from backend.discord_bot_service import DiscordBotService
 from backend.embedding_indexes import PostgresEmbeddingIndexRepository
 from backend.hybrid_repository import PostgresHybridRepository
 from backend.indexing_worker import PersistentIndexingWorker
+from backend.ingestion_errors import IngestionSessionNotFoundError
 from backend.ingestion_routes import _read_import_file, register_ingestion_routes
 from backend.migration_exports import (
     MigrationExportService, register_migration_export_routes,
@@ -131,9 +132,10 @@ def _register_exception_handlers(application: FastAPI) -> None:
     async def value_error_handler(_request: Request, error: ValueError) -> JSONResponse:
         return JSONResponse(status_code=409, content={"detail": str(error)})
 
+    @application.exception_handler(IngestionSessionNotFoundError)
     @application.exception_handler(ChatSessionNotFoundError)
-    async def chat_session_not_found_handler(
-        _request: Request, error: ChatSessionNotFoundError,
+    async def session_not_found_handler(
+        _request: Request, error: LookupError,
     ) -> JSONResponse:
         return JSONResponse(status_code=404, content={"detail": str(error)})
 

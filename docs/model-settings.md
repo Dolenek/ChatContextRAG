@@ -75,7 +75,11 @@ the agent prompt and audit for each adaptive request.
 
 **Settings > Embedding indexes** can keep multiple indexes over the same canonical raw
 messages. Creating an index makes one small embedding request to validate its
-dimension, then queues all raw messages. Exactly one ready index is active for
+dimension, then queues all raw messages. An empty, malformed, or multiple-vector
+probe response returns `503` without creating an index. A requested-dimension
+mismatch or dimensions outside the supported 1–4000 range return `409`.
+Index creation and its initial job commit in one transaction; an empty archive
+creates a ready index without a job. Exactly one ready index is active for
 RAG search. **Sync** embeds missing raw messages, **Rebuild** atomically publishes
 a complete replacement, and deleting a non-active index removes only its
 vectors. Auto-sync applies to future ingestion and is controlled per index.

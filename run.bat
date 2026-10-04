@@ -37,12 +37,12 @@ exit /b %APP_EXIT_CODE%
 :needs_rebuild
 if not exist "node_modules\.bin\electron.cmd" exit /b 0
 powershell.exe -NoProfile -ExecutionPolicy Bypass -Command ^
-  "$ErrorActionPreference = 'Stop'; try { $stamp = '%BUILD_STAMP%'; if (-not (Test-Path -LiteralPath $stamp)) { exit 0 }; $stampTime = (Get-Item -LiteralPath $stamp).LastWriteTimeUtc; $files = @(Get-Item package.json, backend\requirements.txt, docker-compose.yml, run.bat) + @(Get-ChildItem backend, electron, renderer -Recurse -File -Include *.py, *.js, *.html, *.css); if ($files.Where({ $_.LastWriteTimeUtc -gt $stampTime }).Count -gt 0) { exit 0 }; exit 1 } catch { Write-Error $_; exit 2 }"
+  "$ErrorActionPreference = 'Stop'; try { $stamp = '%BUILD_STAMP%'; if (-not (Test-Path -LiteralPath $stamp)) { exit 0 }; $stampTime = (Get-Item -LiteralPath $stamp).LastWriteTimeUtc; $files = @(Get-Item package.json, package-lock.json, backend\requirements.txt, docker-compose.yml, run.bat) + @(Get-ChildItem backend, electron, renderer -Recurse -File -Include *.py, *.js, *.html, *.css); if ($files.Where({ $_.LastWriteTimeUtc -gt $stampTime }).Count -gt 0) { exit 0 }; exit 1 } catch { Write-Error $_; exit 2 }"
 exit /b %ERRORLEVEL%
 
 :rebuild
 echo [ChatContextRAG] Soubory se zmenily, obnovuji zavislosti...
-call npm.cmd install --no-package-lock
+call npm.cmd ci
 if errorlevel 1 exit /b 1
 where py.exe >nul 2>nul
 if errorlevel 1 goto :skip_python_dependencies

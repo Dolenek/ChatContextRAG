@@ -19,7 +19,7 @@ uses these values as follows:
 | `OPENAI_EMBEDDING_DIMENSIONS` | `1536` | Dimension requested by the initial index; halfvec indexes support 1 through 4,000 dimensions. |
 | `OPENAI_EMBEDDING_BATCH_SIZE` | `64` | Maximum number of chunks sent in one embedding request. |
 | `OPENAI_CHAT_MODEL` | `gpt-5.6-luna` | Built-in chat-model fallback until an explicit selection is saved. |
-| `POSTGRES_USER`, `POSTGRES_DB` | `chatcontext` | PostgreSQL container identity. |
+| `POSTGRES_USER`, `POSTGRES_DB` | `chat_context` | PostgreSQL container identity. |
 | `POSTGRES_PASSWORD` | none | Required PostgreSQL password. Compose refuses an empty value. |
 | `POSTGRES_PORT` | `5433` | Loopback host port used by the desktop PostgreSQL service. |
 | `POSTGRES_DSN` | local development DSN | FastAPI database connection used outside the web Compose override. |
@@ -211,7 +211,7 @@ conversation contents to LAN observers, so use it only on a trusted network.
 Install dependencies and create the private environment file:
 
 ```powershell
-npm.cmd install
+npm.cmd ci
 py -3.12 -m pip install -r backend/requirements-dev.txt
 Copy-Item .env.example .env
 ```
@@ -221,8 +221,12 @@ Use `npm run web:secrets` to generate PostgreSQL credentials, then set
 not belong in this file; the UI stores them with the operating-system encryption
 provided by Electron `safeStorage`.
 
-Run `run.bat` from the repository root. It refreshes available dependencies and
-opens Electron. Local mode starts the pgvector Docker service, waits for its
+Run `run.bat` from the repository root. It uses `npm ci` to install the committed
+lockfile when sources or dependency manifests (including `package-lock.json`)
+change, installs Python runtime requirements when the launcher is available,
+and opens Electron. Runtime requirements include `tzdata` so IANA timezones work
+on Windows without a system timezone database.
+Local mode starts the pgvector Docker service, waits for its
 health check, and starts FastAPI on `127.0.0.1:8765`. The first source-schema migration may take
 longer than an ordinary start, so Electron waits up to 60 seconds for FastAPI.
 If startup fails, `run.bat` keeps the console open and includes the captured
@@ -337,16 +341,22 @@ npm.cmd test
 py -3.12 -m pytest backend -q
 ```
 
-The optional atomic-publication and read-model tests require a dedicated empty
-PostgreSQL database:
+On Linux, use `npm test` and `python3 -m pytest backend -q` with Python 3.12 and
+the development requirements installed. There are no separate build, lint, or
+type-check scripts; container builds verify the deployable API and gateway.
+
+The optional PostgreSQL tests (publication, read models, message context,
+chronology, and archive text search) require a dedicated empty pgvector database:
 
 ```powershell
 $env:POSTGRES_TEST_DSN = "postgresql://user:password@127.0.0.1:5433/chat_context_test"
-py -3.12 -m pytest backend/test_postgres_integration.py `
-  backend/test_read_model_integration.py `
-  backend/test_message_context_integration.py `
-  backend/test_time_retrieval_integration.py -q
+py -3.12 -m pytest backend -q
 ```
+
+GitHub Actions runs clean Node 24/Python 3.12 installs and both test suites on
+Windows and Linux. A separate Linux job runs the full backend suite against an
+isolated PostgreSQL 16/pgvector 0.8.2 service and builds both Docker targets.
+No CI job uses a production database, Discord credentials, or paid AI calls.
 
 Inspect infrastructure with `docker compose ps` and `docker compose logs postgres`;
 runtime health probes use lightweight `curl` checks every 15 seconds.

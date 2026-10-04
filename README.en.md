@@ -126,7 +126,7 @@ The complete overview of runtime modes, data flows, and extension boundaries is 
 The local Electron workspace requires Node.js 24+, Python 3.12 through the Windows `py` launcher, and Docker Desktop.
 
 ```powershell
-npm.cmd install
+npm.cmd ci
 py -3.12 -m pip install -r backend/requirements-dev.txt
 Copy-Item .env.example .env
 npm.cmd run --silent web:secrets

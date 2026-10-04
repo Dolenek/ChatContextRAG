@@ -61,7 +61,7 @@ test("Discord batch ordering handles snowflakes without numeric precision loss",
     "10000000000000000002");
 });
 
-test("live batch failures stop the session and report the error", async () => {
+test("live batch failures stop the session, retain messages, and report the error", async (t) => {
   const finished = [];
   const progress = [];
   const batcher = new DiscordBotBatcher({
@@ -71,13 +71,14 @@ test("live batch failures stop the session and report the error", async () => {
     finishSession: async (sessionId, reason) => finished.push([sessionId, reason]),
     onProgress: (item) => progress.push(item),
   });
+  t.after(() => batcher.stop());
   batcher.add({ external_id: "1" }, { conversation_id: "20" });
 
   await assert.rejects(batcher.flush("20"), /storage offline/);
 
   assert.deepEqual(finished, [["session-1", "stopped"]]);
   assert.equal(progress[0].type, "error");
-  assert.equal(batcher.buffers.size, 0);
+  assert.deepEqual([...batcher.buffers.get("20").messages.keys()], ["1"]);
 });
 
 test("catch-up imports messages after the newest durable cursor", async () => {

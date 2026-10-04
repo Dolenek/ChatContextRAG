@@ -1,17 +1,33 @@
 # Public API
 
-The web gateway exposes `/api/auth/login`, logout, session metadata, runtime
-capabilities, and `/api/events`. All workspace routes below are available under
-its authenticated `/api` facade. Browser calls use the session and CSRF token;
-Electron Remote calls use its bearer token.
+The routes below describe FastAPI's workspace contract. Except for `/health`,
+FastAPI requires the `X-Chat-Context-Token` internal token. The web gateway exposes
+login, logout, session metadata, runtime capabilities, and `/api/events`.
+Browser calls use a session and CSRF token; Electron Remote uses a bearer token.
+The gateway exposes an explicit allowlist rather than every FastAPI route:
+
+- Chat, database, indexing-job, ingestion creation/import/finish, and WhatsApp
+  import routes use the `/api` prefix.
+- Discord bot operations use `/api/discord-bot`; settings use `/api/settings`
+  through the gateway's settings coordinator.
+- WhatsApp conversation discovery uses `/api/whatsapp/conversations`.
+- Session lookup/deferred indexing and synchronization-state routes are internal
+  connector operations. Desktop migration accesses them through the bearer-only
+  `/api/migrations` contract, not a direct `/api/ingestion` or `/api/integrations` proxy.
 
 - `POST /ingestion/sessions` starts a source-neutral raw ingestion session.
-- `POST /messages/import` stores up to 400 normalized source messages.
+- `POST /messages/import` stores up to 400 normalized source messages. Required
+  external IDs must remain nonempty after trimming and content after NFKC and
+  whitespace normalization. Invalid messages return `422` before ingestion starts.
+  Repeated external IDs keep the latest message in the batch; re-imports update
+  that occurrence rather than creating a duplicate.
 - `POST /ingestion/sessions/{id}/finish` normally queues per-index jobs and
   returns the compatible first job ID plus all job IDs. Internal migration
   completion may explicitly defer that work.
 - `GET /ingestion/sessions/{id}` reports durable session state and
   `POST /ingestion/sessions/{id}/index` explicitly queues deferred jobs.
+  Missing sessions return `404` consistently for lookup, import, finish, and
+  deferred indexing. Existing sessions in an incompatible state return `409`.
 - `GET /ingestion/conversations` lists raw conversations for a source.
 - `GET /integrations/sync-states` and `POST /integrations/sync-state` persist
   connector cursors.

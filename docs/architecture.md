@@ -152,15 +152,16 @@ only while the backend reports that session as running; a stopped, completed, or
 missing session is cleared and replaced. Serialized state updates prevent a
 catch-up error from restoring an invalid session ID. Already committed pages are
 deduplicated and the final per-index jobs cover the complete scan. Startup catches
-up from the newest cursor before listening for live message create and update
+up from the newest cursor while live handlers collect message create and update
 events. Discord deletes are intentionally ignored, because the local database is
 an archive.
 
-Live synchronization events are deduplicated by Discord message ID and flushed after 30
-seconds of inactivity, after a hard 60-second limit, or at 100 messages. Each
-flush closes an ingestion session and creates durable per-index jobs. An edited
+Live synchronization uses per-channel serialized batches. An acknowledged batch
+closes an ingestion session and creates durable per-index jobs. An edited
 message uses the same external ID, so its raw content and affected RAG boundary
-are replaced rather than duplicated.
+are replaced rather than duplicated. Buffer limits, retry policy, disconnect
+draining, and the in-memory persistence boundary are documented in
+[Discord bot](discord-bot.md).
 
 The same runtime answers authorized mentions and replies using an immutable live
 room snapshot, current-room historical retrieval, and a Discord-only general
@@ -228,6 +229,12 @@ return their stored fields directly, while aggregate raw and indexed counts are
 computed only by the explicit state-list read.
 
 ## Indexing
+
+Required message IDs and content are validated before ingestion using the same
+trimming and content normalization rules as storage. Blank normalized values are
+rejected instead of collapsing unrelated occurrences into an empty identity.
+Missing ingestion sessions are a distinct domain error; see the
+[API error contract](api.md).
 
 Indexing is deliberately decoupled from collection. Closing an ingestion session
 queues a durable job for every ready embedding index whose auto-sync switch is

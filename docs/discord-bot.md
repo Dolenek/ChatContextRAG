@@ -87,6 +87,19 @@ close ordinary ingestion sessions so ready auto-sync indexes receive durable
 indexing jobs. Discord deletions are not propagated because PostgreSQL is an
 archive.
 
+Live batches flush after 30 seconds of inactivity, at 60 seconds, or at 100
+distinct messages. A channel has at most one live batch in flight; edits arriving
+during that request are written afterward. Messages are removed from the buffer
+only after import, session completion, and cursor persistence succeed. Network
+errors, HTTP 429, and server errors retry at most three total attempts with
+1- and 2-second delays. Other HTTP errors are reported without automatic retry.
+After exhaustion, the latest pending messages remain available for a later
+arrival, reconnect, or explicit flush. Disconnect stops admissions and timers
+before waiting for active and pending batches. The buffer is process memory:
+an abrupt exit or a shutdown during an outage can lose pending older edits.
+Startup catch-up fetches available messages newer than the saved cursor; it
+cannot guarantee recovery of edits to messages already behind that cursor.
+
 ## Question trigger and admission
 
 Only `MessageCreate` in a guild text room or thread can ask a question. The

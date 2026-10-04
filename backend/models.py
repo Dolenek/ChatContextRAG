@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from backend.database_models import (
     DatabaseBreakdowns, DatabaseChunkPage, DatabaseChunkView, DatabaseCount,
@@ -16,6 +16,7 @@ from backend.chat_models import (
     DEFAULT_EVIDENCE_CHARACTER_LIMIT, MAX_EVIDENCE_CHARACTER_LIMIT,
     MIN_EVIDENCE_CHARACTER_LIMIT, ReasoningEffort, RetrievalMode,
 )
+from backend.message_text import normalize_message_content
 
 
 class SourceMessageInput(BaseModel):
@@ -35,6 +36,20 @@ class SourceMessageInput(BaseModel):
     container_label: Optional[str] = Field(default=None, max_length=300)
     source_metadata: Dict[str, object] = Field(default_factory=dict)
     message_order: Optional[int] = Field(default=None, ge=0)
+
+    @field_validator("external_id")
+    @classmethod
+    def validate_external_id(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Message external_id must not be blank.")
+        return value
+
+    @field_validator("content")
+    @classmethod
+    def validate_content(cls, value: str) -> str:
+        if not normalize_message_content(value):
+            raise ValueError("Message content must not be blank after normalization.")
+        return value
 
 
 DiscordMessageInput = SourceMessageInput

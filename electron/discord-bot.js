@@ -1,4 +1,4 @@
-const { Events } = require("discord.js");
+const { DiscordBotConnection } = require("./discord-bot-connection");
 const { DiscordBotBatcher } = require("./discord-bot-batcher");
 const { DiscordBotChannelSynchronizer, maximumId } = require("./discord-bot-channel-sync");
 const { discordChannelContext, discordMessageToInput } = require("./discord-bot-message");
@@ -12,6 +12,7 @@ const { createDiscordBotClient } = require("./discord-bot-client");
 
 class DiscordBotController {
   constructor(options) {
+    this.connection = new DiscordBotConnection(this);
     this.api = options.api;
     this.onProgress = options.onProgress || (() => {});
     this.tokenStore = options.tokenStore || createElectronTokenStore();
@@ -33,7 +34,15 @@ class DiscordBotController {
       ...this.api, saveState: (state) => this.saveState(state),
       onProgress: this.onProgress,
     });
-    this.commands = new DiscordBotCommands({
+    this.commands = this.createCommands();
+    this.questions = new DiscordBotQuestionHandler({
+      api: this.api, getSettings: () => this.directory.current(),
+      access: this.access, onProgress: this.onProgress,
+    });
+  }
+
+  createCommands() {
+    return new DiscordBotCommands({
       getState: (id) => this.states.get(id),
       refreshState: (id) => this.refreshState(id),
       setState: (id, state) => this.states.set(id, state),
@@ -42,54 +51,11 @@ class DiscordBotController {
       synchronizer: this.synchronizer,
       canManage: (member, guildId) => this.access.permits(member, guildId, "sync"),
     });
-    this.questions = new DiscordBotQuestionHandler({
-      api: this.api, getSettings: () => this.directory.current(),
-      access: this.access, onProgress: this.onProgress,
-    });
   }
 
-  async restore() {
-    try {
-      const token = this.tokenStore.load();
-      this.hasStoredToken = Boolean(token);
-      this.enabled = this.hasStoredToken && storedBotEnabled(this.tokenStore);
-      if (!token || !this.enabled) return this.status();
-      return await this.connect(token, false);
-    } catch (error) {
-      this.lastError = error.message;
-      return this.status();
-    }
-  }
+  async restore() { return this.connection.restore(); }
 
-  async connect(token, shouldSave = true) {
-    if (!token?.trim()) throw new Error("Discord bot token je prázdný.");
-    if (this.client) await this.disconnect(false);
-    const client = this.createClient();
-    this.client = client;
-    const ready = new Promise((resolve, reject) => {
-      client.once(Events.ClientReady, resolve);
-      client.once(Events.Error, reject);
-    });
-    try {
-      await client.login(token.trim());
-      await ready;
-      if (shouldSave) this.tokenStore.save(token);
-      this.tokenStore.setEnabled?.(true);
-      this.hasStoredToken = true;
-      this.enabled = true;
-      this.lastError = null;
-      await this.loadStates();
-      await this.directory.refresh();
-      await this.commands.register(this.client);
-      void this.catchUpTrackedChannels();
-      return this.status();
-    } catch (error) {
-      client.destroy();
-      this.client = null;
-      this.lastError = error.message;
-      throw new Error(`Discord bot se nepodařilo připojit: ${error.message}`);
-    }
-  }
+  async connect(token, shouldSave = true) { return this.connection.connect(token, shouldSave); }
 
   createClient() {
     return createDiscordBotClient(this);
@@ -172,39 +138,14 @@ class DiscordBotController {
     return discordBotStatus(this);
   }
 
-  async pause() {
-    if (!this.hasStoredToken) throw new Error("Discord bot nemá uložený token.");
-    await this.disconnect(false);
-    this.tokenStore.setEnabled?.(false);
-    this.enabled = false;
-    this.lastError = null;
-    return this.status();
-  }
+  async pause() { return this.connection.pause(); }
 
-  async resume() {
-    if (this.client?.isReady()) return this.status();
-    const token = this.tokenStore.load();
-    if (!token) throw new Error("Discord bot nemá uložený token.");
-    this.hasStoredToken = true;
-    return this.connect(token, false);
-  }
+  async resume() { return this.connection.resume(); }
 
-  async disconnect(forgetToken = true) {
-    await this.batcher.flushAll();
-    this.client?.destroy();
-    this.client = null;
-    if (forgetToken) {
-      this.tokenStore.clear();
-      this.hasStoredToken = false;
-      this.enabled = false;
-      this.lastError = null;
-    }
-    return this.status();
-  }
+  async disconnect(forgetToken = true) { return this.connection.disconnect(forgetToken); }
 
-  async shutdown() {
-    return this.disconnect(false);
-  }
+  async shutdown() { return this.disconnect(false); }
+
 }
 
 function createElectronTokenStore() {
@@ -213,7 +154,5 @@ function createElectronTokenStore() {
   const secretStore = new DiscordBotTokenStore();
   return new ToggleableSecretStore(secretStore, `${secretStore.filePath}.state.json`);
 }
-
-function storedBotEnabled(tokenStore) { return tokenStore.isEnabled?.() ?? true; }
 
 module.exports = { DiscordBotController };

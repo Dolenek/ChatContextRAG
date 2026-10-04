@@ -275,7 +275,7 @@ test("local infrastructure reports Docker success and captured failure output", 
 });
 
 test("backend process skips spawning when healthy and stops a running child", async () => {
-  const backend = new BackendProcess("C:/project");
+  const backend = new BackendProcess("C:/project", { logDirectory: userDataPath });
   let spawned = 0;
   backend.checkHealth = async () => ({ healthy: true });
   backend.spawnPythonService = () => { spawned += 1; return new FakeChildProcess(); };
@@ -309,7 +309,7 @@ test("backend process drains both output streams into a rotating log", () => {
 });
 
 test("backend timeout recovery restarts only the managed process and preserves its token", async () => {
-  const backend = new BackendProcess("C:/project");
+  const backend = new BackendProcess("C:/project", { logDirectory: userDataPath });
   const token = backend.internalToken;
   let restarts = 0;
   backend.checkHealth = async () => ({
