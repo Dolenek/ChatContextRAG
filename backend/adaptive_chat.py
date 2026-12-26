@@ -4,7 +4,7 @@ from typing import List, Optional
 from backend.adaptive_evidence import EvidenceRegistry
 from backend.deep_research import DEEP_SECONDS, DeepResearch, INSTRUCTIONS
 from backend.research_report import report_text
-from backend.chat_evidence import validate_citations
+from backend.chat_evidence import verified_answer
 from backend.agent_gateway import AgentProtocolError
 from backend.adaptive_tool_execution import (
     AdaptiveArchiveToolExecutor, check_adaptive_deadline,
@@ -76,7 +76,7 @@ class AdaptiveChatOrchestrator:
         answer = self._final_text(answer)
         sources = registry.sources()
         if not self.allow_general_knowledge:
-            sources = validate_citations(answer, sources)
+            answer, sources = verified_answer(answer, sources)
         return answer, sources, self.recorder.activities
 
     def _run_session(self, session, registry, deadline) -> str:

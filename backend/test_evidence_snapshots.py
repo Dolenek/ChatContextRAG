@@ -59,3 +59,19 @@ def test_raw_search_without_an_active_embedding_index():
     )
     result = service.answer(ChatRequest(question="Kdy?", retrieval_mode="adaptive"))
     assert result.embedding_index_id is None and result.sources[0].cited
+
+
+@pytest.mark.parametrize("text", ["[ E999 ]", "[e999]", "[E1, E999]", "[E1–E999]"])
+def test_noncanonical_references_cannot_bypass_validation(text):
+    provider = SimpleNamespace(answer_with_evidence=lambda *_: f"Odpověď {text}")
+    with pytest.raises(ExternalIntegrationError):
+        deterministic_answer(provider, ChatRequest(question="Kdy?"), [source()], [])
+
+
+def test_grouped_real_references_render_as_individually_clickable_ids():
+    provider = SimpleNamespace(answer_with_evidence=lambda *_: "Odpověď [ e1, E2 ] [Eva]")
+    answer, records = deterministic_answer(
+        provider, ChatRequest(question="Kdy?"), [source("one"), source("two")], [],
+    )
+    assert answer == "Odpověď [E1] [E2] [Eva]"
+    assert [record.cited for record in records] == [True, True]

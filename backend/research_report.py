@@ -26,7 +26,7 @@ def _item(raw, evidence):
     if not all(isinstance(key, str) and key in evidence for key in ids):
         return None
     text = " ".join(raw["text"].split())
-    if not text or re.search(r"\[(?:E|\d)", text, re.I) or "\x00" in text:
+    if not text or re.search(r"\[\s*(?:[Ee]\s*)?\d", text) or "\x00" in text:
         return None
     anchor = evidence[ids[0]]
     try:

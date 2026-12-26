@@ -14,7 +14,7 @@ from backend.chat_sessions import PostgresChatSessionRepository
 from backend.models import IngestionSessionRequest
 from backend.raw_repository import PostgresRawMessageRepository
 from backend.source_context import SourceContextProjector
-from backend.test_adaptive_chat import FakeAgentProvider, FakeArchiveTools, call
+from backend.test_adaptive_chat import FakeAgentProvider, FakeArchiveTools, call, source
 from backend.test_deep_research import draft, request, search_turn
 from backend.test_read_model_integration import isolated_database_dsn
 from backend.vector_models import NormalizedMessage, RetrievedChunk
@@ -105,3 +105,26 @@ def test_text_and_context_order_survives_an_edit_and_chat_restore():
         assert_order(restored.research)
         assert restored.sources[1].content == "Návrh na pátek"
         assert restored.content == response.answer
+
+
+def test_repair_omits_spaced_inline_citations_but_retains_bracketed_names():
+    provider = FakeAgentProvider([
+        search_turn("one"), search_turn("two"),
+        AgentTurn(draft(("Závěr [ E999 ]", ["E1"], "event")), []),
+    ])
+    revisions = []
+
+    def revise(prompt):
+        revisions.append(prompt)
+        return AgentTurn(draft(
+            ("Potvrzení od [Eva]", ["E1"], "event"),
+            ("Bez důkazu [ e999 ]", ["E1"], "outcome"),
+        ), [])
+
+    provider.session.revise = revise
+    tools = FakeArchiveTools({"one": [source("first", "Potvrzení")]})
+    engine = AdaptiveChatOrchestrator(provider, tools)
+    answer, _ = engine.answer(request())
+    assert len(revisions) == 1
+    assert "999" not in answer and "[Eva]" in answer
+    assert engine.research.incomplete

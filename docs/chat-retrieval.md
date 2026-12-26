@@ -156,7 +156,10 @@ New answer sources store the visible text, `evidence_id`, `content_truncated`,
 origin and `cited` flag. Restoring a chat reads those snapshots, even if raw
 messages have changed. Supplemental chunk context is distinct from model input.
 Legacy sources lack evidence IDs and use the compatibility projector. Chat
-rejects references to unknown evidence IDs before saving. ID checks establish
+normalizes grouped or spaced references like `[ e1, E2 ]` to `[E1] [E2]` and
+rejects malformed or unknown archive references before saving. Research items
+must supply references in `evidence_ids`. Inline numeric citations in item text
+are invalid even during repair. ID checks establish
 referential integrity only. They cannot establish semantic support for a claim.
 
 The evidence registry assigns stable `[E1]`, `[E2]`, and later identifiers in
