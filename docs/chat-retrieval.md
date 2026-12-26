@@ -16,7 +16,9 @@ is documented in [Discord bot](discord-bot.md).
 ## Deep event reconstruction
 
 Deep mode uses the same server scope, timezone, evidence IDs and tool schemas.
-It starts with one search and requests a follow-up check. Up to four search
+It starts with one search and requests a follow-up check. Reports with fewer
+than two completed archive actions are always marked incomplete, including
+when a reserved synthesis window cuts the search short. Up to four search
 rounds, a final synthesis and one optional repair fit within six model calls,
 ten executed tools, 240 seconds and 96 distinct messages. The evidence character
 limit is shared across rounds with cumulative allocations of 40%, 70%, 90% and

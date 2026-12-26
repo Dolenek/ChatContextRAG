@@ -63,10 +63,7 @@ class AdaptiveChatOrchestrator:
                 request.reasoning_effort, deadline,
             )
             if deep:
-                investigation = DeepResearch(
-                    self.tool_executor, self.retrieval_tools, registry, deadline, self.recorder.callback,
-                )
-                self.research = investigation.investigate(session)
+                self.research = self._research_report(session, registry, deadline)
                 answer = report_text(self.research)
             else:
                 answer = self._run_session(session, registry, deadline)
@@ -78,6 +75,16 @@ class AdaptiveChatOrchestrator:
         if not self.allow_general_knowledge:
             answer, sources = verified_answer(answer, sources)
         return answer, sources, self.recorder.activities
+
+    def _research_report(self, session, registry, deadline):
+        investigation = DeepResearch(
+            self.tool_executor, self.retrieval_tools, registry, deadline, self.recorder.callback,
+        )
+        report = investigation.investigate(session)
+        completed = sum(action.status == "completed" for action in self.recorder.activities)
+        if completed < 2:
+            return report.model_copy(update={"incomplete": True})
+        return report
 
     def _run_session(self, session, registry, deadline) -> str:
         first_turn = session.next_turn(
