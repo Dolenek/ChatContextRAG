@@ -296,6 +296,20 @@ When a session includes an edited or overlapping message, the job snapshot also
 includes all messages from affected published chunks. The combined boundary is
 rebuilt and atomically replaces the old chunks.
 
+### Pipeline verification
+
+Run `python -m benchmarks.index_pipeline --messages 100000` from the repository
+root to measure chunk rendering, verify ordered links and record the Python
+allocation peak for a repeated-message burst. The benchmark reports a digest of
+the regular chunk IDs, allowing comparisons between revisions. The synthetic
+burst is measured separately because run limits intentionally change grouping.
+
+With `POSTGRES_TEST_DSN` pointing to an isolated local test database, add
+`--startup` to measure repeated raw repository initialization. The benchmark
+creates and removes a unique schema, seeds messages in one transaction, and
+compares their PostgreSQL row versions across restarts. This measures raw schema
+initialization only. It excludes process startup and background projections.
+
 ## Retrieval and sources
 
 Chat supports the backward-compatible deterministic RAG path and a bounded
@@ -324,17 +338,3 @@ of writing directly to PostgreSQL. Stable source IDs must be namespaced when the
 can collide with existing Discord snowflakes. Connector-specific navigation or
 metadata belongs in `source_metadata` and chunk metadata; retrieval and chat
 scope code must remain source-neutral.
-
-## Pipeline verification
-
-Run `python -m benchmarks.index_pipeline --messages 100000` from the repository
-root to measure chunk rendering, verify ordered links and record the Python
-allocation peak for a repeated-message burst. The benchmark reports a digest of
-the regular chunk IDs, allowing comparisons between revisions. The synthetic
-burst is measured separately because run limits intentionally change grouping.
-
-With `POSTGRES_TEST_DSN` pointing to an isolated local test database, add
-`--startup` to measure repeated raw repository initialization. The benchmark
-creates and removes a unique schema, seeds messages in one transaction, and
-compares their PostgreSQL row versions across restarts. This measures raw schema
-initialization only. It excludes process startup and background projections.
