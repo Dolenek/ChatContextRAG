@@ -129,10 +129,11 @@ class PostgresReadModelRefresher:
     def _replace_archive_breakdowns(connection) -> None:
         connection.execute("DELETE FROM archive_breakdown_read_model")
         connection.execute("""INSERT INTO archive_breakdown_read_model
-            (dimension,row_key,label,item_count)
+            (dimension,row_key,label,item_count,source_type,conversation_id,container_name)
             SELECT 'channels',source_type||':'||
               COALESCE(conversation_id,channel_id,external_id),
-              COALESCE(MAX(conversation_label),MAX(channel),'Bez konverzace'),COUNT(*)
+              COALESCE(MAX(conversation_label),MAX(channel),'Bez konverzace'),COUNT(*),
+              source_type,MAX(conversation_id),COALESCE(MAX(container_label),MAX(guild_id))
             FROM source_messages
             GROUP BY source_type,COALESCE(conversation_id,channel_id,external_id)""")
         connection.execute("""INSERT INTO archive_breakdown_read_model
@@ -153,7 +154,6 @@ class PostgresReadModelRefresher:
                      (SELECT COUNT(*) FROM source_messages))""",
             (index_id, index_id),
         ).fetchone()
-        self._replace_scopes(connection, index_id)
         self._replace_breakdowns(connection, index_id)
         connection.execute("""INSERT INTO embedding_index_read_summary
             (embedding_index_id,chunk_count,indexed_message_count,
@@ -166,25 +166,6 @@ class PostgresReadModelRefresher:
               generated_at=NOW()""",
             (index_id, counts[0], counts[1], counts[2], counts[1]),
         )
-
-    @staticmethod
-    def _replace_scopes(connection, index_id: str) -> None:
-        connection.execute(
-            "DELETE FROM chat_scope_read_model WHERE embedding_index_id=%s",
-            (index_id,),
-        )
-        connection.execute("""INSERT INTO chat_scope_read_model
-            (embedding_index_id,source_type,conversation_id,display_name,
-             container_name,message_count)
-            SELECT %s,message.source_type,message.conversation_id,
-              COALESCE(MAX(message.conversation_label),MAX(message.channel),
-                       'Unnamed conversation'),
-              COALESCE(MAX(message.container_label),MAX(message.guild_id)),
-              COUNT(DISTINCT message.external_id)
-            FROM rag_chunk_messages link
-            JOIN source_messages message ON message.external_id=link.message_id
-            WHERE link.embedding_index_id=%s AND message.conversation_id IS NOT NULL
-            GROUP BY message.source_type,message.conversation_id""", (index_id, index_id))
 
     @staticmethod
     def _replace_breakdowns(connection, index_id: str) -> None:

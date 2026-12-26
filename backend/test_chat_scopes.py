@@ -48,13 +48,14 @@ def test_hybrid_queries_filter_vector_and_fulltext_candidates() -> None:
     assert "source_messages" in fulltext_query
 
 
-def test_scope_catalog_reads_only_the_active_index_projection() -> None:
+def test_scope_catalog_reads_only_the_archive_projection() -> None:
     connection = ScopeConnection()
 
     result = PostgresReadModelReader("unused").scopes(connection)
 
     queries = " ".join(connection.queries)
-    assert "chat_scope_read_model" in queries
+    assert "archive_breakdown_read_model" in queries
+    assert "embedding_index" not in queries
     assert "rag_chunk_messages" not in queries
     assert "source_messages" not in queries
     assert result.scopes[0].conversation_id == "20"
@@ -82,10 +83,10 @@ class ScopeConnection:
         self.queries.append(normalized)
         if "active_embedding_index_id" in normalized:
             return QueryResult(("index-1",))
-        if "chat_scope_read_model" in normalized:
+        if "archive_breakdown_read_model" in normalized:
             return QueryResult(rows=[("discord", "20", "general", "server", 12)])
-        if "embedding_index_read_summary" in normalized:
-            return QueryResult((2, 12, 0, None))
+        if "workspace_read_summary" in normalized:
+            return QueryResult((12, 12, 4, 1, None, None))
         if "read_model_refresh_state" in normalized:
             return QueryResult((1, 1, "ready", None, None))
         raise AssertionError(normalized)

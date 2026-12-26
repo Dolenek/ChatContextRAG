@@ -13,7 +13,7 @@ class ChatScopeCatalog(Protocol):
 
 
 class PostgresChatScopeCatalog:
-    """Lists searchable conversations using source-neutral RAG metadata."""
+    """Lists text-searchable conversations, including sources awaiting embeddings."""
 
     def __init__(
         self, database_dsn: str,

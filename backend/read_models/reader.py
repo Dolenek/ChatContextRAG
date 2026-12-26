@@ -61,13 +61,11 @@ class PostgresReadModelReader:
         )
 
     def scopes(self, connection) -> ChatScopeList:
-        index_id = self.active_index_id(connection)
-        rows = connection.execute("""SELECT source_type,conversation_id,display_name,
-            container_name,message_count FROM chat_scope_read_model
-            WHERE embedding_index_id=%s ORDER BY source_type,LOWER(display_name),conversation_id""",
-            (index_id,),
-        ).fetchall() if index_id else []
-        _, metadata = self.index_summary(connection, index_id)
+        rows = connection.execute("""SELECT source_type,conversation_id,label,container_name,item_count
+            FROM archive_breakdown_read_model
+            WHERE dimension='channels' AND conversation_id IS NOT NULL
+            ORDER BY source_type,LOWER(label),conversation_id""").fetchall()
+        _, metadata = self.archive_summary(connection)
         scopes = [ChatScopeOption(
             source_type=row[0], conversation_id=row[1], display_name=row[2],
             container_name=row[3], message_count=row[4],

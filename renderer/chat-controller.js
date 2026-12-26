@@ -2,6 +2,7 @@ const conversationHistory = [];
 let showChatToast = () => {};
 let activeSessionId = null;
 let readOnlyReason = "";
+let restoredCapabilities = null;
 let activeChat = null;
 let restoringSession = null;
 
@@ -138,7 +139,8 @@ function resetConversation(scopeLabel = currentScopeLabel()) {
   cancelChat();
   conversationHistory.length = 0;
   activeSessionId = null;
-  setReadOnly("");
+  restoredCapabilities = null;
+  scopeAvailabilityChanged(window.chatScopeSelector.isAvailable?.() ?? true);
   window.contextPanel.clear();
   window.chatHistoryUi?.setActiveSession?.(null);
   window.conversationView.reset(scopeLabel);
@@ -194,14 +196,22 @@ function applyRestoredSession(session) {
   renderRestoredMessages(session.messages);
   activeSessionId = session.session_id;
   window.chatHistoryUi.setActiveSession(activeSessionId);
-  setReadOnly(restoredSessionBlockReason(
-    sourceAvailable, modelAvailable, retrievalAvailable,
-  ));
+  restoredCapabilities = { modelAvailable, retrievalAvailable };
+  scopeAvailabilityChanged(sourceAvailable);
 }
 
 function renderRestoredMessages(messages) {
   window.conversationView.renderMessages(messages);
   window.contextPanel.clear();
+}
+
+function scopeAvailabilityChanged(sourceAvailable) {
+  if (!sourceAvailable) cancelChat();
+  setReadOnly(restoredSessionBlockReason(
+    sourceAvailable,
+    restoredCapabilities?.modelAvailable ?? true,
+    restoredCapabilities?.retrievalAvailable ?? true,
+  ));
 }
 
 function restoredSessionBlockReason(sourceAvailable, modelAvailable, retrievalAvailable) {
@@ -236,6 +246,7 @@ window.chatController = {
   open: openChatScreen,
   resetConversation,
   restoreSession,
+  scopeAvailabilityChanged,
   startNewChat,
   submitQuestion: submitChatQuestion,
 };
