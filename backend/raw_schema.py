@@ -31,8 +31,28 @@ def _sql_literal(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
 
+def _identity_backfill(table: str) -> str:
+    if table not in {"source_messages", "ingestion_sessions"}:
+        raise ValueError("Unexpected identity migration target")
+    # The marker is committed with the data. A failed migration can safely retry.
+    return f"""DO $$ BEGIN
+        INSERT INTO archive_schema_migrations(name) VALUES ('{table}_identity_v1')
+        ON CONFLICT DO NOTHING;
+        IF FOUND THEN
+            UPDATE {table} SET conversation_id=COALESCE(conversation_id,channel_id),
+              conversation_label=COALESCE(conversation_label,channel),
+              container_id=COALESCE(container_id,guild_id)
+            WHERE (conversation_id IS NULL AND channel_id IS NOT NULL)
+               OR (conversation_label IS NULL AND channel IS NOT NULL)
+               OR (container_id IS NULL AND guild_id IS NOT NULL);
+        END IF;
+    END $$"""
+
+
 def _message_schema_statements() -> List[str]:
     return [
+        """CREATE TABLE IF NOT EXISTS archive_schema_migrations (
+            name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())""",
         """DO $$ BEGIN
             IF to_regclass('source_messages') IS NULL
                AND to_regclass('discord_messages') IS NOT NULL THEN
@@ -62,9 +82,7 @@ def _message_schema_statements() -> List[str]:
         """ALTER TABLE source_messages ADD COLUMN IF NOT EXISTS container_label TEXT""",
         """ALTER TABLE source_messages
             ADD COLUMN IF NOT EXISTS source_metadata JSONB NOT NULL DEFAULT '{}'""",
-        """UPDATE source_messages SET conversation_id=COALESCE(conversation_id,channel_id),
-            conversation_label=COALESCE(conversation_label,channel),
-            container_id=COALESCE(container_id,guild_id)""",
+        _identity_backfill("source_messages"),
     ] + _message_index_statements()
 
 
@@ -97,19 +115,17 @@ def _session_schema_statements() -> List[str]:
         """ALTER TABLE ingestion_sessions ADD COLUMN IF NOT EXISTS container_label TEXT""",
         """DO $$ BEGIN
             IF EXISTS (SELECT 1 FROM information_schema.columns
-                       WHERE table_name='ingestion_sessions'
+                       WHERE table_schema=current_schema() AND table_name='ingestion_sessions'
                          AND column_name='guild_id' AND is_nullable='NO') THEN
                 ALTER TABLE ingestion_sessions ALTER COLUMN guild_id DROP NOT NULL;
             END IF;
             IF EXISTS (SELECT 1 FROM information_schema.columns
-                       WHERE table_name='ingestion_sessions'
+                       WHERE table_schema=current_schema() AND table_name='ingestion_sessions'
                          AND column_name='channel_id' AND is_nullable='NO') THEN
                 ALTER TABLE ingestion_sessions ALTER COLUMN channel_id DROP NOT NULL;
             END IF;
         END $$""",
-        """UPDATE ingestion_sessions SET conversation_id=COALESCE(conversation_id,channel_id),
-            conversation_label=COALESCE(conversation_label,channel),
-            container_id=COALESCE(container_id,guild_id)""",
+        _identity_backfill("ingestion_sessions"),
         """CREATE TABLE IF NOT EXISTS ingestion_session_messages (
             session_id TEXT REFERENCES ingestion_sessions(id) ON DELETE CASCADE,
             message_id TEXT REFERENCES source_messages(external_id) ON DELETE CASCADE,
