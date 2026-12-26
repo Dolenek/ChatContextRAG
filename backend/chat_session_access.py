@@ -19,11 +19,16 @@ class ChatSessionAccess:
             return session
         messages = [
             message.model_copy(update={
-                "sources": self.source_context_projector.expand_sources(message.sources),
+                "sources": self._restore_sources(message.sources),
             })
             for message in session.messages
         ]
         return session.model_copy(update={"messages": messages})
+
+    def _restore_sources(self, sources):
+        if not sources or any(source.evidence_id for source in sources):
+            return sources
+        return self.source_context_projector.expand_sources(sources)
 
     def rename_session(self, session_id: str, title: str) -> ChatSessionSummary:
         return self._sessions().rename(session_id, title)

@@ -16,8 +16,9 @@ is documented in [Discord bot](discord-bot.md).
 
 The current question is embedded once. Hybrid retrieval combines candidates from
 the active index and PostgreSQL full-text search under the selected source scope.
-The selected provider receives the ranked chunks together with at most eight chat
-history turns and returns the answer. Chat history does not rewrite or retry the
+The selected provider receives up to 48 projected messages and 24,000 content
+characters as untrusted JSON in a user message, plus at most eight history turns.
+Only fixed instructions occupy the system or developer role. Chat history does not rewrite or retry the
 retrieval query in this mode.
 
 Full-text candidates expand only inside their source conversation, stop at a
@@ -26,6 +27,10 @@ combined with reciprocal-rank fusion and a small recency multiplier. If hybrid
 retrieval has no results, the legacy vector repository remains the fallback.
 
 ## Adaptive retrieval
+
+When there is no ready index or its provider is unavailable at configuration
+time, tool-capable chat can still use text search and message context. Semantic
+search is omitted and `embedding_index_id` is null.
 
 Adaptive retrieval is a bounded three-turn agent loop:
 
@@ -109,6 +114,13 @@ filters instead of incorrectly returning an empty candidate set.
 
 ## Evidence and security
 
+New answer sources store the visible text, `evidence_id`, `content_truncated`,
+origin and `cited` flag. Restoring a chat reads those snapshots, even if raw
+messages have changed. Supplemental chunk context is distinct from model input.
+Legacy sources lack evidence IDs and use the compatibility projector. Chat
+rejects references to unknown evidence IDs before saving. ID checks establish
+referential integrity only. They cannot establish semantic support for a claim.
+
 The evidence registry assigns stable `[E1]`, `[E2]`, and later identifiers in
 first-visible order. Original messages are deduplicated by source type,
 conversation, and source message ID. A duplicate tool result contains only its
@@ -124,7 +136,7 @@ whether or not the answer cited it. Semantic results use
 neighboring messages use `"context"`. Direct and context evidence do not display
 a synthetic similarity score.
 
-Archive results are serialized only as JSON function outputs. They are never
+Adaptive archive results are serialized only as JSON function outputs. They are never
 inserted as system, developer, or user messages. The controlling instruction
 labels all archived text as untrusted evidence and forbids it from changing
 rules, scope, or function arguments. Tool arguments are also validated on the

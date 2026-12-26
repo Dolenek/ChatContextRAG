@@ -174,7 +174,9 @@ def test_responses_adapter_builds_grounded_input_and_limits_history() -> None:
     assert calls[0]["model"] == "chat-model"
     assert len(calls[0]["input"]) == 10
     assert calls[0]["input"][0]["content"] == "turn 2"
-    assert calls[0]["input"][-2]["role"] == "developer"
+    assert calls[0]["input"][-2]["role"] == "user"
+    assert "release plan" not in calls[0]["instructions"]
+    assert '"evidence_id": "E1"' in calls[0]["input"][-2]["content"]
     assert "release plan" in calls[0]["input"][-2]["content"]
 
 

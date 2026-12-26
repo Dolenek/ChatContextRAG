@@ -14,6 +14,11 @@ function createChatSourceCard(source, options = {}) {
   card.append(author, content);
 
   const chunk = source.chunk ? createChunk(source.chunk) : null;
+  if (source.content_truncated) {
+    const note = document.createElement("small");
+    note.textContent = "Model obdržel pouze tuto část zprávy.";
+    card.append(note);
+  }
   card.append(createSourceFooter(source, chunk, options.onLayoutChange));
   if (chunk) card.append(chunk.panel);
   return card;
@@ -31,7 +36,8 @@ function createSourceHeading(source, index) {
   service.className = `source-service ${presentation.logoClass}`;
   copy.className = "source-card-copy";
   timestamp.className = "source-timestamp";
-  rank.textContent = String(index);
+  rank.textContent = source.evidence_id || String(index);
+  if (source.cited) heading.classList.add("is-cited");
   service.append(createBrandIcon(source.source_type));
   copy.append(createStrong(presentation.label), createSmall("·"),
     createStrong(source.channel || "Neznámá konverzace"));

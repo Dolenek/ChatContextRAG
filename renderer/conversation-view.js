@@ -138,7 +138,9 @@ window.conversationView = (() => {
     button.className = "source-recall-button";
     button.type = "button";
     button.append(createIcon("assets/icon-sprite.svg#icon-shield"), document.createTextNode(
-      `Odpověď podložena ${sources.length} zprávami`), createCaret());
+      sources.some((source) => source.evidence_id)
+        ? `Citováno ${sources.filter((source) => source.cited).length} z ${sources.length} zpráv`
+        : `Zdroje ze staršího chatu (${sources.length})`), createCaret());
     button.addEventListener("click", () => showSources(sources));
     footer.append(button);
     return footer;

@@ -77,6 +77,9 @@ class ChatSourceChunk(BaseModel):
 
 
 class ChatSource(BaseModel):
+    evidence_id: Optional[str] = Field(default=None, pattern=r"^E[1-9][0-9]*$")
+    cited: bool = False
+    content_truncated: bool = False
     author: str
     content: str
     timestamp: Optional[datetime]

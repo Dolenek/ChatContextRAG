@@ -40,7 +40,8 @@ test("conversation view displays persisted timestamps and source recall controls
   const view = read("renderer/conversation-view.js");
 
   assert.match(view, /message\.created_at/);
-  assert.match(view, /Odpověď podložena \$\{sources\.length\} zprávami/);
+  assert.match(view, /Citováno .*source\.cited.*sources\.length/);
+  assert.match(view, /Zdroje ze staršího chatu/);
   assert.match(view, /window\.contextPanel\.showSources\(sources\)/);
   assert.match(view, /bubble\.textContent = text/);
   assert.doesNotMatch(view, /innerHTML\s*=/);
