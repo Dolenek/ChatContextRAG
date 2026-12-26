@@ -4,6 +4,7 @@ from typing import Callable, List, Literal, Optional, Sequence
 
 import psycopg
 
+from backend import global_occurrences
 from backend.czech_search import folded_expression
 from backend.archive_time import ArchiveTimeRange
 from backend.chat_models import ChatScope
@@ -38,23 +39,25 @@ class PostgresArchiveTextSearch:
         author: Optional[str] = None,
     ) -> ArchiveTextSearchResult:
         self.ensure_schema()
-        from_where, parameters = self._from_where(
+        conditions, parameters = self._from_where(
             patterns, match_mode, operator, scope, time_range,
             excluded_message_ids, maximum_timestamp,
         )
         if author:
-            from_where += " AND lower(m.author)=lower(%s)"
+            conditions += " AND lower(m.author)=lower(%s)"
             parameters = (*parameters, author)
         ordering_basis = "source_order" if scope else "timestamp"
-        query = self._search_query(from_where, scope, sort)
         try:
             with self.connect() as connection:
                 connection.execute("SET LOCAL statement_timeout='10s'")
                 if match_mode == "fuzzy":
                     connection.execute("SET LOCAL pg_trgm.word_similarity_threshold = 0.6")
-                rows = connection.execute(query, (*parameters, limit)).fetchall()
+                rows = self._matches(
+                    connection, conditions, parameters, scope, sort, limit, time_range,
+                    maximum_timestamp,
+                )
                 chronology_complete = self._chronology_complete(
-                    connection, from_where, parameters, scope,
+                    connection, conditions, parameters, scope, rows, limit,
                 )
         except psycopg.Error as error:
             raise ExternalIntegrationError(
@@ -76,8 +79,7 @@ class PostgresArchiveTextSearch:
         conversation_id = scope.conversation_id if scope else None
         start_at = time_range.start_at if time_range else None
         end_at = time_range.end_at if time_range else None
-        fragment = f"""FROM source_messages m
-            JOIN message_contents c ON c.content_hash=m.content_hash
+        fragment = f"""JOIN message_contents c ON c.content_hash=m.content_hash
             WHERE {content_condition}
               AND (%s::text IS NULL OR m.source_type=%s)
               AND (%s::text IS NULL OR m.conversation_id=%s)
@@ -116,25 +118,34 @@ class PostgresArchiveTextSearch:
                  AS tokens(lexeme))"""
 
     @classmethod
-    def _search_query(cls, from_where: str, scope, sort: TextSort) -> str:
-        direction = "ASC" if sort == "oldest" else "DESC"
-        if scope:
-            order = f"m.message_order {direction},m.external_id {direction}"
-        else:
-            order = (
-                f"m.sent_at {direction} NULLS LAST,m.source_type {direction},"
-                f"m.conversation_id {direction},m.message_order {direction},"
-                f"m.external_id {direction}"
+    def _matches(cls, connection, conditions, parameters, scope, sort, limit, interval, cutoff):
+        if not scope:
+            rows = global_occurrences.probe(
+                connection, cls._columns(), conditions, parameters, sort, limit, interval, cutoff,
             )
-        return f"""SELECT {cls._columns()} {from_where}
-            ORDER BY {order} LIMIT %s"""
+            if len(rows) == limit:
+                return rows
+        query = cls._search_query(conditions, scope, sort)
+        return connection.execute(query, (*parameters, limit)).fetchall()
+
+    @classmethod
+    def _search_query(cls, conditions: str, scope, sort: TextSort) -> str:
+        if not scope:
+            return global_occurrences.full_query(cls._columns(), conditions, sort)
+        direction = "ASC" if sort == "oldest" else "DESC"
+        return f"""SELECT {cls._columns()} FROM source_messages m {conditions}
+            ORDER BY m.message_order {direction},m.external_id {direction} LIMIT %s"""
 
     @staticmethod
-    def _chronology_complete(connection, from_where, parameters, scope) -> bool:
+    def _chronology_complete(connection, conditions, parameters, scope, rows, limit) -> bool:
         if scope:
             return True
+        if any(row[3] is None for row in rows):
+            return False
+        if len(rows) < limit:
+            return True
         row = connection.execute(
-            f"SELECT EXISTS(SELECT 1 {from_where} AND m.sent_at IS NULL LIMIT 1)",
+            f"SELECT EXISTS(SELECT 1 FROM source_messages m {conditions} AND m.sent_at IS NULL)",
             parameters,
         ).fetchone()
         return not bool(row and row[0])

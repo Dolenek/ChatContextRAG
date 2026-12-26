@@ -74,3 +74,15 @@ calendar coverage for the latter. Latency includes a fresh connection per query
 and excludes fixture setup, query vector generation and the exact reference
 search. The `hnsw` flag reports whether the unfiltered vector plan used the
 index. Synthetic cluster recall does not estimate model or answer accuracy.
+
+## Global first and last occurrences
+
+Run `python -m benchmarks.occurrences` after the scale run with at least
+10,000 synthetic messages. Repeat with `--index-time` to build the optional
+timestamp index concurrently in the benchmark schema. The index remains
+installed for later runs. Use a fresh fixture for the unindexed baseline.
+
+Each variant checks exact IDs and chronology flags for a very common word,
+a less common word, a rare project and an absent term, in both directions.
+The output includes connection setup in p50 and p95 for successful searches.
+Compare timeout counts separately. The default is 20 repetitions per case.
