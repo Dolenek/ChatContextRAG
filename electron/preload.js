@@ -83,8 +83,8 @@ contextBridge.exposeInMainWorld("chatContext", {
     ipcRenderer.invoke("database:breakdown-page", { dimension, limit, offset }),
   getDatabaseChunkPage: (limit, cursor = null) =>
     ipcRenderer.invoke("database:chunks", { limit, cursor }),
-  clearDatabase: (confirmation) =>
-    ipcRenderer.invoke("database:clear", { confirmation }),
+  clearDatabase: (confirmation, deleteHistory = false) =>
+    ipcRenderer.invoke("database:clear", { confirmation, delete_chat_history: deleteHistory }),
   retryIndexingJob: (jobId) => ipcRenderer.invoke("indexing:retry", jobId),
   cancelIndexingJob: (jobId) => ipcRenderer.invoke("indexing:cancel", jobId),
   getIndexingJob: (jobId) => ipcRenderer.invoke("indexing:get", jobId),

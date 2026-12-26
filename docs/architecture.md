@@ -202,7 +202,8 @@ schema. Clearing the database removes messages, vectors, jobs, and integration
 cursors while preserving embedding-index definitions, provider profiles,
 encrypted secrets, the Discord bot token, and the local Discord scanner login.
 Discord bot model settings, guild permissions, and answer audits are also
-independent of raw-archive clearing.
+independent of raw-archive clearing. Saved chats and evidence are retained
+unless the operator explicitly opts into deleting them in the clear dialog.
 
 Ingestion is source-neutral:
 

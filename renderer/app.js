@@ -181,6 +181,7 @@ function openClearDatabaseDialog() {
   const dialog = document.querySelector("#clear-database-dialog");
   const input = document.querySelector("#clear-confirmation-input");
   input.value = "";
+  document.querySelector("#clear-chat-history").checked = false;
   document.querySelector("#confirm-clear-button").disabled = true;
   dialog.classList.remove("hidden");
   input.focus();
@@ -202,7 +203,12 @@ async function clearDatabase() {
   button.disabled = true;
   button.textContent = "Mažu…";
   try {
-    const result = await window.chatContext.clearDatabase(confirmation);
+    const deleteHistory = document.querySelector("#clear-chat-history").checked;
+    const result = await window.chatContext.clearDatabase(confirmation, deleteHistory);
+    if (deleteHistory) {
+      window.chatController.resetConversation();
+      await window.chatHistoryUi.refresh(true);
+    }
     closeClearDatabaseDialog();
     showToast(`Databáze byla vymazána. Chunky: ${result.deleted_chunks} · raw zprávy: ${result.deleted_messages || 0}`);
     await refreshWorkspaceData();

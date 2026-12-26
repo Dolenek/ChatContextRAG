@@ -12,11 +12,19 @@ class RawArchiveResetter:
         self.open_connection = open_connection
         self.read_model_store = read_model_store
 
-    def delete_all(self) -> tuple:
+    def delete_all(
+        self, *, include_legacy: bool = False, delete_chat_history: bool = False,
+    ) -> tuple:
         self.ensure_schema()
         with self.open_connection() as connection:
             chunk_count = connection.execute("SELECT COUNT(*) FROM rag_chunks").fetchone()[0]
             message_count = connection.execute("SELECT COUNT(*) FROM source_messages").fetchone()[0]
+            if include_legacy and connection.execute(
+                "SELECT to_regclass('conversation_chunks')"
+            ).fetchone()[0]:
+                chunk_count += connection.execute("DELETE FROM conversation_chunks").rowcount
+            if delete_chat_history:
+                connection.execute("TRUNCATE chat_session_messages, chat_sessions")
             connection.execute(self._truncate_sql())
             connection.execute(
                 "UPDATE embedding_indexes SET status='ready',last_error=NULL,updated_at=NOW()"

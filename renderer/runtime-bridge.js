@@ -246,7 +246,7 @@
     getDatabaseChunkPage: (limit, cursor = null) => api(
       `/database/chunks?limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
     ),
-    clearDatabase: (confirmation) => api("/database", { method: "DELETE", body: { confirmation } }),
+    clearDatabase: (confirmation, deleteHistory = false) => api("/database", { method: "DELETE", body: { confirmation, delete_chat_history: deleteHistory } }),
     retryIndexingJob: (id) => api(`/indexing/jobs/${encodeURIComponent(id)}/retry`, { method: "POST", body: {} }),
     cancelIndexingJob: (id) => api(`/indexing/jobs/${encodeURIComponent(id)}/cancel`, { method: "POST", body: {} }),
     getIndexingJob: (id) => api(`/indexing/jobs/${encodeURIComponent(id)}`),
