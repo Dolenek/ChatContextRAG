@@ -218,3 +218,26 @@ class RecordingSearchConnection:
     def execute(self, query, parameters=None):
         self.queries.append(query)
         return FakeResult([])
+
+
+def test_unbounded_hybrid_search_uses_three_statements_even_for_many_hits():
+    connection = RecordingSearchConnection()
+    retrieval = PostgresHybridRetrieval("unused", lambda: None)
+    retrieval._connect = lambda: connection
+
+    retrieval.search("term", [1., 0.], 8, dimensions=2)
+
+    assert len(connection.queries) == 3
+    assert "CROSS JOIN LATERAL" in connection.queries[-1]
+    assert "m.source_type,m.conversation_id" in connection.queries[-1]
+
+
+def test_diverse_candidates_prioritize_distinct_source_messages():
+    from backend.hybrid_fusion import diversify
+
+    def candidate(rank, ids, room="one"):
+        return rank, SimpleNamespace(source_type="discord", conversation_id=room,
+                                     source_message_ids=ids)
+    items = [candidate(5, ["a", "b"]), candidate(4, ["a", "b"]),
+             candidate(3, ["b", "c"]), candidate(2, ["a", "b"], "two")]
+    assert [rank for rank, _ in diversify(items)] == [5, 2, 3]
