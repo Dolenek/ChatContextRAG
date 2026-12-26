@@ -1,13 +1,11 @@
 import os
-import uuid
-from contextlib import contextmanager
 
 import psycopg
 import pytest
-from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from backend.hybrid_repository import PostgresHybridRepository
 from backend.models import IngestionSessionRequest
+from backend.testing_database import isolated_database_dsn
 from backend.raw_repository import PostgresRawMessageRepository
 from backend.read_models import (
     PostgresReadModelReader, PostgresReadModelRefresher, PostgresReadModelStore,
@@ -110,17 +108,3 @@ def message(identifier: str, content: str = "original") -> NormalizedMessage:
         timestamp=None, channel="Read model", channel_id=None, guild_id=None,
         source_type="test", conversation_id="read-model",
     )
-
-
-@contextmanager
-def isolated_database_dsn():
-    schema_name = f"read_model_{uuid.uuid4().hex}"
-    with psycopg.connect(TEST_DSN, autocommit=True) as connection:
-        connection.execute(f'CREATE SCHEMA "{schema_name}"')
-    parameters = conninfo_to_dict(TEST_DSN)
-    parameters["options"] = f"-c search_path={schema_name},public"
-    try:
-        yield make_conninfo(**parameters)
-    finally:
-        with psycopg.connect(TEST_DSN, autocommit=True) as connection:
-            connection.execute(f'DROP SCHEMA "{schema_name}" CASCADE')

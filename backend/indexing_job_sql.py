@@ -8,7 +8,7 @@ def queue_job_sql() -> str:
 
 
 def snapshot_messages_sql() -> str:
-    return """INSERT INTO indexing_job_messages(job_id,message_id)
+    return """INSERT INTO indexing_job_messages(job_id,message_id,source_updated_at)
         WITH session_ids AS (
           SELECT session_message.message_id
           FROM ingestion_session_messages session_message
@@ -24,7 +24,9 @@ def snapshot_messages_sql() -> str:
               WHERE link.embedding_index_id=(
                 SELECT embedding_index_id FROM indexing_jobs WHERE id=%s)
                 AND link.message_id=session_message.message_id
-                AND chunk.updated_at<source.updated_at))),
+                AND CASE WHEN link.source_updated_at IS NULL
+                    THEN chunk.updated_at<source.updated_at
+                    ELSE link.source_updated_at IS DISTINCT FROM source.updated_at END))),
         affected AS (SELECT chunk_id FROM rag_chunk_messages
           WHERE embedding_index_id=(SELECT embedding_index_id FROM indexing_jobs WHERE id=%s)
             AND message_id IN (SELECT message_id FROM session_ids)),
@@ -32,7 +34,9 @@ def snapshot_messages_sql() -> str:
           FROM rag_chunk_messages WHERE embedding_index_id=(
             SELECT embedding_index_id FROM indexing_jobs WHERE id=%s)
             AND chunk_id IN (SELECT chunk_id FROM affected))
-        SELECT %s,message_id FROM targets ON CONFLICT DO NOTHING"""
+        SELECT %s,targets.message_id,source.updated_at FROM targets
+        JOIN source_messages source ON source.external_id=targets.message_id
+        ON CONFLICT DO NOTHING"""
 
 
 def select_jobs_sql(condition: str) -> str:
@@ -51,21 +55,36 @@ def select_jobs_sql(condition: str) -> str:
 
 
 def claimable_job_sql() -> str:
-    return """SELECT id FROM indexing_jobs
-        WHERE status='queued' OR (status='running' AND
-          (lease_expires_at IS NULL OR lease_expires_at<=NOW()))
-        ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1"""
+    # Lock both the candidate and its index. Another worker can claim a
+    # different index while this one is preparing or publishing a generation.
+    return """SELECT job.id FROM indexing_jobs job
+        JOIN embedding_indexes idx ON idx.id=job.embedding_index_id
+        WHERE (%s::text[] IS NULL OR idx.provider_id=ANY(%s::text[]))
+          AND (job.status='queued' OR (job.status='running' AND
+          (job.lease_expires_at IS NULL OR job.lease_expires_at<=NOW())))
+          AND NOT EXISTS (SELECT 1 FROM indexing_jobs other
+            WHERE other.embedding_index_id=job.embedding_index_id
+              AND other.id<>job.id AND other.status='running'
+              AND (job.status='queued' OR other.lease_expires_at>NOW()))
+        ORDER BY job.created_at,job.id FOR UPDATE SKIP LOCKED LIMIT 1"""
 
 
 def claim_job_sql() -> str:
+    # Recheck on a fresh statement snapshot after acquiring the index lock.
     return """WITH claimed AS (
-        UPDATE indexing_jobs SET status='running',
+        UPDATE indexing_jobs job SET status='running',
           started_at=COALESCE(started_at,NOW()), last_error=NULL, worker_id=%s,
-          lease_expires_at=NOW()+make_interval(secs=>%s) WHERE id=%s
+          processed_messages=0, stored_chunks=0,
+          lease_expires_at=NOW()+make_interval(secs=>%s) WHERE job.id=%s
+          AND NOT EXISTS (SELECT 1 FROM indexing_jobs other
+            WHERE other.embedding_index_id=job.embedding_index_id
+              AND other.id<>job.id AND other.status='running'
+              AND (job.status='queued' OR other.lease_expires_at>NOW()))
           RETURNING embedding_index_id)
         UPDATE embedding_indexes idx SET last_error=NULL,
           status=CASE WHEN idx.status='failed' THEN 'building' ELSE idx.status END,
-          updated_at=NOW() FROM claimed WHERE idx.id=claimed.embedding_index_id"""
+          updated_at=NOW() FROM claimed WHERE idx.id=claimed.embedding_index_id
+          RETURNING idx.id"""
 
 
 def renew_lease_sql() -> str:

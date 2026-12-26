@@ -208,9 +208,10 @@ def _build_ingestion_service(storage: RuntimeStorage) -> MessageIngestionService
 def _build_storage(settings) -> RuntimeStorage:
     read_model_store = PostgresReadModelStore(settings.postgres_dsn)
     read_model_reader = PostgresReadModelReader(settings.postgres_dsn)
+    provider_registry = ProviderRegistry(settings.openai_api_key, settings.embedding_batch_size)
     raw_repository = PostgresRawMessageRepository(
         settings.postgres_dsn, settings.embedding_model, settings.embedding_dimensions,
-        read_model_store,
+        read_model_store, available_providers=provider_registry.available_ids,
     )
     raw_repository.ensure_schema()
     read_model_store.ensure_schema()
@@ -221,7 +222,7 @@ def _build_storage(settings) -> RuntimeStorage:
         settings.postgres_dsn, settings.embedding_dimensions,
         read_model_reader, read_model_store,
     )
-    model_stack = _build_model_stack(settings, raw_repository, read_model_store)
+    model_stack = _build_model_stack(settings, raw_repository, read_model_store, provider_registry)
     return RuntimeStorage(
         raw_repository, repository, read_model_store, read_model_reader,
         read_model_worker, *model_stack,
@@ -247,10 +248,7 @@ def _build_default_chat(
     )
 
 
-def _build_model_stack(settings, raw_repository, read_model_store):
-    provider_registry = ProviderRegistry(
-        settings.openai_api_key, settings.embedding_batch_size,
-    )
+def _build_model_stack(settings, raw_repository, read_model_store, provider_registry):
     index_repository = PostgresEmbeddingIndexRepository(
         settings.postgres_dsn, provider_registry, settings.embedding_model,
         settings.embedding_dimensions, read_model_store,

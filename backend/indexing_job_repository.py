@@ -4,20 +4,24 @@ from backend.indexing_job_sql import (
     claim_job_sql, claimable_job_sql, renew_lease_sql,
     select_jobs_sql, snapshot_messages_sql,
 )
+from backend.indexing_job_view import indexing_job_view
 from backend.models import IndexingJobView, IngestionSessionView
 from backend.ingestion_session_repository import PostgresIngestionSessionRepository
 
 
 class PostgresIndexingJobRepository:
+    _to_view = staticmethod(indexing_job_view)
+
     def __init__(
         self, ensure_schema: Callable[[], None], connect: Callable,
-        lease_seconds: int = 90,
+        lease_seconds: int = 90, available_providers: Callable[[], list[str]] | None = None,
     ) -> None:
         self.ensure_schema = ensure_schema
         self.connect = connect
         self.lease_seconds = lease_seconds
+        self.available_providers = available_providers
         self.sessions = PostgresIngestionSessionRepository(
-            lambda: self.ensure_schema(), lambda: self.connect(),
+            lambda: self.ensure_schema(), lambda: self.connect(), available_providers,
         )
 
     def finish_session(
@@ -96,13 +100,17 @@ class PostgresIndexingJobRepository:
     def claim_next(self, worker_id: str) -> Optional[IndexingJobView]:
         self.ensure_schema()
         with self.connect() as connection:
-            row = connection.execute(claimable_job_sql()).fetchone()
+            providers = self.available_providers() if self.available_providers else None
+            row = connection.execute(claimable_job_sql(), (providers, providers)).fetchone()
             if not row:
                 return None
-            connection.execute(
+            claimed = connection.execute(
                 claim_job_sql(), (worker_id, self.lease_seconds, row[0]),
-            )
-        return self.get(row[0])
+            ).fetchone()
+            if not claimed:
+                return None
+            job = connection.execute(select_jobs_sql("id=%s"), (row[0],)).fetchone()
+        return self._to_view(job)
 
     def renew_lease(self, job_id: str, worker_id: str) -> bool:
         with self.connect() as connection:
@@ -125,18 +133,22 @@ class PostgresIndexingJobRepository:
 
     def prepare_total(self, job_id: str, session_id: str, worker_id: str) -> int:
         with self.connect() as connection:
-            self._assert_owned_job(connection, job_id, worker_id)
+            job_type = self._owned_job_type(connection, job_id, session_id, worker_id)
             connection.execute("DELETE FROM indexing_job_messages WHERE job_id=%s", (job_id,))
-            connection.execute(
-                snapshot_messages_sql(),
-                (session_id, job_id, job_id, job_id, job_id, job_id),
-            )
-            count = connection.execute(
-                "SELECT COUNT(*) FROM indexing_job_messages WHERE job_id=%s", (job_id,),
-            ).fetchone()[0]
+            if job_type == "rebuild":
+                # A retry may be older than the currently published generation.
+                count = connection.execute(
+                    "INSERT INTO indexing_job_messages(job_id,message_id,source_updated_at) "
+                    "SELECT %s,external_id,updated_at FROM source_messages", (job_id,),
+                ).rowcount
+            else:
+                count = connection.execute(
+                    snapshot_messages_sql(),
+                    (session_id, job_id, job_id, job_id, job_id, job_id),
+                ).rowcount
             connection.execute(
                 """UPDATE indexing_jobs SET total_messages=%s,
-                   lease_expires_at=NOW()+make_interval(secs=>%s) WHERE id=%s""",
+                   lease_expires_at=clock_timestamp()+make_interval(secs=>%s) WHERE id=%s""",
                 (count, self.lease_seconds, job_id),
             )
         return count
@@ -146,20 +158,26 @@ class PostgresIndexingJobRepository:
             row = connection.execute(
                 """UPDATE indexing_jobs SET status='failed', last_error=%s,
                    finished_at=NOW(), worker_id=NULL, lease_expires_at=NULL
-                   WHERE id=%s AND status='running' AND worker_id=%s RETURNING id""",
-                (error[:1000], job_id, worker_id),
+                   WHERE id=%s AND status='running' AND worker_id=%s
+                   RETURNING embedding_index_id""", (error[:1000], job_id, worker_id),
             ).fetchone()
             if row:
                 self._discard_job_staging(connection, job_id)
+                connection.execute(
+                    """UPDATE embedding_indexes SET status=CASE WHEN status='building'
+                       THEN 'failed' ELSE status END,last_error=%s,updated_at=NOW() WHERE id=%s""",
+                    (error[:1000], row[0]),
+                )
 
     @staticmethod
-    def _assert_owned_job(connection, job_id: str, worker_id: str) -> None:
+    def _owned_job_type(connection, job_id: str, session_id: str, worker_id: str) -> str:
         row = connection.execute(
-            """SELECT 1 FROM indexing_jobs WHERE id=%s AND status='running'
-               AND worker_id=%s FOR UPDATE""", (job_id, worker_id),
+            """SELECT job_type FROM indexing_jobs WHERE id=%s AND status='running'
+               AND session_id=%s AND worker_id=%s FOR UPDATE""", (job_id, session_id, worker_id),
         ).fetchone()
         if not row:
             raise RuntimeError("Indexing job lease is no longer owned by this worker.")
+        return row[0]
 
     @staticmethod
     def _raise_retry_error(connection, job_id: str) -> None:
@@ -175,23 +193,3 @@ class PostgresIndexingJobRepository:
         row = connection.execute("SELECT to_regclass('rag_staged_chunks')").fetchone()
         if row and row[0]:
             connection.execute("DELETE FROM rag_staged_chunks WHERE job_id=%s", (job_id,))
-
-    @staticmethod
-    def _to_view(row) -> IndexingJobView:
-        embedding_index_id = row[10] if len(row) > 10 else None
-        embedding_index_name = row[11] if len(row) > 11 else None
-        job_type = row[12] if len(row) > 12 else "incremental"
-        source_type = row[13] if len(row) > 13 else None
-        source_conversation_label = row[14] if len(row) > 14 else None
-        source_container_label = row[15] if len(row) > 15 else None
-        return IndexingJobView(
-            job_id=row[0], session_id=row[1], status=row[2], total_messages=row[3],
-            processed_messages=row[4], stored_chunks=row[5], last_error=row[6],
-            started_at=row[7], finished_at=row[8],
-            embedding_index_id=embedding_index_id,
-            embedding_index_name=embedding_index_name,
-            job_type=job_type or "incremental",
-            source_type=source_type,
-            source_conversation_label=source_conversation_label,
-            source_container_label=source_container_label,
-        )

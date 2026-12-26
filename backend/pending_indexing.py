@@ -74,6 +74,7 @@ class PostgresPendingIndexingJobCreator:
             SELECT %s,raw.external_id FROM source_messages raw
             LEFT JOIN rag_chunk_messages indexed ON indexed.message_id=raw.external_id
               AND indexed.embedding_index_id=%s
+              AND (indexed.source_updated_at IS NULL OR indexed.source_updated_at=raw.updated_at)
             WHERE indexed.message_id IS NULL AND NOT EXISTS (
               SELECT 1 FROM ingestion_session_messages active_message
               JOIN indexing_jobs active_job

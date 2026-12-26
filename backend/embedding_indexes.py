@@ -12,7 +12,7 @@ from backend.read_models.store import PostgresReadModelStore
 from backend.embedding_index_support import (
     DEFAULT_INDEX_ID, assert_no_active_job, create_index_tables,
     embedding_index_view, index_view_sql, migrate_index_jobs,
-    queue_all_messages, queue_messages, queue_missing_messages,
+    publish_index_ready, queue_all_messages, queue_messages, queue_missing_messages,
 )
 
 
@@ -169,27 +169,9 @@ class PostgresEmbeddingIndexRepository:
                 (provider_id,),
             ).fetchone()[0])
 
-    def mark_failed(self, index_id: str, error: str) -> None:
-        with self._connect() as connection:
-            connection.execute(
-                """UPDATE embedding_indexes SET status=CASE WHEN status='building'
-                   THEN 'failed' ELSE status END,last_error=%s,updated_at=NOW() WHERE id=%s""",
-                (error[:1000], index_id),
-            )
-
     def mark_ready(self, index_id: str) -> None:
         with self._connect() as connection:
-            previous = connection.execute(
-                "SELECT status,auto_sync FROM embedding_indexes WHERE id=%s FOR UPDATE",
-                (index_id,),
-            ).fetchone()
-            connection.execute(
-                """UPDATE embedding_indexes SET status='ready',last_error=NULL,
-                   updated_at=NOW() WHERE id=%s""",
-                (index_id,),
-            )
-            if previous and previous[0] == "building" and previous[1]:
-                self._queue_missing_messages(connection, index_id)
+            publish_index_ready(connection, index_id, self._queue_missing_messages)
 
     def _create_tables(self, connection) -> None:
         create_index_tables(connection, self.default_model, self.default_dimensions)

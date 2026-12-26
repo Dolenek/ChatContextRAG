@@ -41,7 +41,7 @@ class FakeElement {
   }
 }
 
-function loadControls(jobResponse = null) {
+function loadControls(jobResponse = null, settings = null) {
   const elements = new Map([
     ["#indexing-jobs", new FakeElement()],
     ["#index-pending-button", new FakeElement()],
@@ -57,6 +57,7 @@ function loadControls(jobResponse = null) {
   };
   const context = {
     window: {
+      workspaceCache: { peek: () => settings },
       chatContext: {
         getActiveIndexingJobs: async () => typeof jobResponse === "function"
           ? jobResponse() : jobResponse,
@@ -354,4 +355,22 @@ test("renderer routes pushed indexing events into the live job controls", () => 
 
   assert.match(appSource, /indexingControls\.applyProgress\(job\)/);
   assert.match(appSource, /onIndexingProgress\(renderIndexingProgress\)/);
+});
+
+test("queued jobs distinguish a missing provider from a busy worker", () => {
+  const settings = {
+    embeddings: { indexes: [{ embedding_index_id: "default", provider_id: "openai" }] },
+    providers: [{ provider_id: "openai", is_available: false }],
+  };
+  const { controls, elements } = loadControls(null, settings);
+  const job = {
+    job_id: "queued", embedding_index_id: "default", status: "queued",
+    processed_messages: 0, total_messages: 12, stored_chunks: 0,
+  };
+  controls.render([job], 12);
+  const row = elements.get("#indexing-jobs").children[0];
+  assert.match(row.jobParts.phase.textContent, /konfiguraci poskytovatele/);
+  settings.providers[0].is_available = true;
+  controls.render([job], 12);
+  assert.match(row.jobParts.phase.textContent, /volného indexovacího workera/);
 });

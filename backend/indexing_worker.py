@@ -2,10 +2,8 @@ import logging
 import threading
 import time
 import uuid
-from dataclasses import replace
-from datetime import timedelta
 from types import SimpleNamespace
-from typing import Iterable, Iterator, List, Optional
+from typing import Iterable, Iterator, Optional
 
 from backend.chunking import ConversationAwareChunker
 from backend.hybrid_repository import PostgresHybridRepository
@@ -14,13 +12,16 @@ from backend.openai_gateway import EmbeddingProvider
 from backend.provider_registry import ProviderRegistry
 from backend.embedding_indexes import PostgresEmbeddingIndexRepository
 from backend.raw_repository import PostgresRawMessageRepository
-from backend.vector_models import EmbeddedChunk, NormalizedMessage
+from backend.message_repetition import collapse_consecutive_duplicates, collapse_stream
+from backend.vector_models import EmbeddedChunk
 
 
 LOGGER = logging.getLogger(__name__)
 
 
 class PersistentIndexingWorker:
+    _collapse_consecutive_duplicates = staticmethod(collapse_consecutive_duplicates)
+
     def __init__(
         self,
         raw_repository: PostgresRawMessageRepository,
@@ -100,8 +101,6 @@ class PersistentIndexingWorker:
         except Exception as error:
             LOGGER.exception("Indexing job failed: job_id=%s", job.job_id)
             self.raw_repository.fail_job(job.job_id, self.worker_id, str(error))
-            if self.index_repository and job.embedding_index_id:
-                self.index_repository.mark_failed(job.embedding_index_id, str(error))
             return
         LOGGER.info(
             "Indexing job finished: job_id=%s completed=%s elapsed_seconds=%.3f",
@@ -124,7 +123,7 @@ class PersistentIndexingWorker:
         else:
             self.hybrid_repository.prepare_staging(job.job_id, self.worker_id)
         messages = self.raw_repository.iter_indexing_messages(job.job_id)
-        collapsed = self._collapse_stream(messages, self.chunker.max_gap)
+        collapsed = collapse_stream(messages, self.chunker.max_gap)
         chunk_stream = self.chunker.chunk_stream(collapsed)
         completed = self._process_batches(
             job.job_id, total_messages, chunk_stream, lease, provider,
@@ -137,8 +136,6 @@ class PersistentIndexingWorker:
                 job.job_id, job.session_id, self.worker_id,
                 job.embedding_index_id, job.job_type,
             )
-            if committed and self.index_repository:
-                self.index_repository.mark_ready(job.embedding_index_id)
             return bool(committed)
         return bool(self.hybrid_repository.commit_staged_chunks(
             job.job_id, job.session_id, self.worker_id,
@@ -151,7 +148,7 @@ class PersistentIndexingWorker:
     ) -> bool:
         stored_chunks = 0
         processed_messages = 0
-        for batch in self._batched(chunks):
+        for batch in _batched(chunks, self.embedding_batch_size):
             if not lease.renew_now():
                 return False
             embeddings = provider.embed_texts(
@@ -169,7 +166,7 @@ class PersistentIndexingWorker:
                     job_id, self.worker_id, embedded,
                 )
             processed_messages = min(
-                processed_messages + self._batch_message_count(batch), total_messages,
+                processed_messages + _batch_message_count(batch), total_messages,
             )
             if not self.raw_repository.update_job_progress(
                 job_id, self.worker_id, processed_messages, stored_chunks,
@@ -209,79 +206,20 @@ class PersistentIndexingWorker:
             raise ValueError("No embedding provider is configured for the indexing job.")
         return self.embedding_provider
 
-    @staticmethod
-    def _collapse_consecutive_duplicates(
-        messages: List[NormalizedMessage],
-    ) -> List[NormalizedMessage]:
-        return list(PersistentIndexingWorker._collapse_stream(messages))
 
-    @staticmethod
-    def _collapse_stream(
-        messages: Iterable[NormalizedMessage],
-        max_gap: timedelta = timedelta(minutes=20),
-    ) -> Iterator[NormalizedMessage]:
-        current = None
-        previous = None
-        related_messages = []
-        for message in messages:
-            if current and PersistentIndexingWorker._can_collapse(previous, message, max_gap):
-                related_messages.append(message)
-                previous = message
-                continue
-            if current:
-                yield PersistentIndexingWorker._with_repetition(current, related_messages)
-            current = message
-            previous = message
-            related_messages = []
-        if current:
-            yield PersistentIndexingWorker._with_repetition(current, related_messages)
+def _batch_message_count(batch: list) -> int:
+    return sum(
+        len(chunk.source_message_ids)
+        for chunk in batch if chunk.metadata.get("part_index", 0) == 0
+    )
 
-    @staticmethod
-    def _can_collapse(
-        previous: NormalizedMessage, message: NormalizedMessage, max_gap: timedelta,
-    ) -> bool:
-        if previous.author != message.author or previous.content != message.content:
-            return False
-        if (
-            previous.source_type, previous.conversation_id or previous.channel_id,
-            previous.guild_id, previous.channel_id, previous.channel,
-        ) != (
-            message.source_type, message.conversation_id or message.channel_id,
-            message.guild_id, message.channel_id, message.channel,
-        ):
-            return False
-        if previous.timestamp and message.timestamp:
-            return abs(message.timestamp - previous.timestamp) <= max_gap
-        return True
 
-    @staticmethod
-    def _with_repetition(
-        message: NormalizedMessage, related_messages: List[NormalizedMessage],
-    ) -> NormalizedMessage:
-        if not related_messages:
-            return message
-        return replace(
-            message,
-            content=f"{message.content}\n[Opakováno {len(related_messages) + 1}×]",
-            related_external_ids=tuple(item.external_id for item in related_messages),
-            related_timestamps=tuple(
-                item.timestamp for item in related_messages if item.timestamp
-            ),
-        )
-
-    @staticmethod
-    def _batch_message_count(batch: list) -> int:
-        return sum(
-            len(chunk.source_message_ids)
-            for chunk in batch if chunk.metadata.get("part_index", 0) == 0
-        )
-
-    def _batched(self, chunks: Iterable) -> Iterator[list]:
-        batch = []
-        for chunk in chunks:
-            batch.append(chunk)
-            if len(batch) >= self.embedding_batch_size:
-                yield batch
-                batch = []
-        if batch:
+def _batched(chunks: Iterable, batch_size: int) -> Iterator[list]:
+    batch = []
+    for chunk in chunks:
+        batch.append(chunk)
+        if len(batch) >= batch_size:
             yield batch
+            batch = []
+    if batch:
+        yield batch

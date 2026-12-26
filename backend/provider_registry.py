@@ -55,6 +55,9 @@ class ProviderRegistry:
             configurations = [self._builtin, *self._custom.values()]
         return [self._to_view(configuration) for configuration in configurations]
 
+    def available_ids(self) -> list[str]:
+        return [item.provider_id for item in self.list_views() if item.is_available]
+
     def get(self, provider_id: str) -> ProviderConfiguration:
         with self._lock:
             configuration = (

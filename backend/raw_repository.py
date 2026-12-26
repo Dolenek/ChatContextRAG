@@ -1,6 +1,6 @@
 import threading
 import uuid
-from typing import Dict, Iterator, List, Optional, Sequence
+from typing import Callable, Dict, Iterator, List, Optional, Sequence
 
 import psycopg
 
@@ -34,6 +34,7 @@ class PostgresRawMessageRepository(RawRepositoryJobOperations):
         default_embedding_model: str = "text-embedding-3-small",
         default_embedding_dimensions: int = 1536,
         read_model_store: Optional[PostgresReadModelStore] = None,
+        available_providers: Callable[[], list[str]] | None = None,
     ) -> None:
         self.database_dsn = database_dsn
         self.default_embedding_model = default_embedding_model
@@ -42,7 +43,9 @@ class PostgresRawMessageRepository(RawRepositoryJobOperations):
         self._initialized = False
         self._lock = threading.Lock()
         self.message_writer = RawMessageWriter()
-        self.job_repository = PostgresIndexingJobRepository(self.ensure_schema, self._connect)
+        self.job_repository = PostgresIndexingJobRepository(
+            self.ensure_schema, self._connect, available_providers=available_providers,
+        )
         self.pending_job_creator = PostgresPendingIndexingJobCreator(
             self.ensure_schema, self._connect,
         )

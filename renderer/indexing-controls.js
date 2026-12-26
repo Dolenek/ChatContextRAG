@@ -112,7 +112,19 @@ window.indexingControls = (() => {
     return "Indexování zrušeno";
   }
 
+  function providerUnavailable(job) {
+    const settings = window.workspaceCache?.peek?.("settings");
+    const index = settings?.embeddings?.indexes?.find((item) =>
+      item.embedding_index_id === job.embedding_index_id);
+    if (!index || !settings.providers) return false;
+    const provider = settings.providers.find((item) => item.provider_id === index.provider_id);
+    return !provider || !(provider.is_available ?? provider.has_api_key);
+  }
+
   function jobPhaseLabel(job) {
+    if (job.status === "queued" && providerUnavailable(job)) {
+      return "Čekám na konfiguraci poskytovatele embeddingů v Nastavení.";
+    }
     if (job.status === "queued" && hasRunningJobForIndex(job)) {
       return `${queuedMessageCount(job)} čeká na dokončení právě běžící úlohy; potom se spustí automaticky.`;
     }

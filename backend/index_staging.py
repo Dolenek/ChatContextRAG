@@ -6,12 +6,17 @@ from pgvector import HalfVector
 from pgvector.psycopg import register_vector
 from psycopg.types.json import Jsonb
 
+from backend.embedding_index_support import publish_index_ready
+from backend.index_publication import check_rebuild_coverage, commit_sql, replace_session_chunks
 from backend.openai_gateway import ExternalIntegrationError
 from backend.read_models.store import PostgresReadModelStore
 from backend.vector_models import EmbeddedChunk
 
 
 class PostgresIndexStaging:
+    _commit_sql = staticmethod(commit_sql)
+    _replace_session_chunks = staticmethod(replace_session_chunks)
+
     def __init__(
         self, database_dsn: str, ensure_schema: Callable[[], None],
         read_model_store: PostgresReadModelStore | None = None,
@@ -68,10 +73,13 @@ class PostgresIndexStaging:
             with self._connect() as connection:
                 status_row = connection.execute(
                     """SELECT status FROM indexing_jobs WHERE id=%s AND worker_id=%s
-                       FOR UPDATE""", (job_id, worker_id),
+                       AND session_id=%s AND embedding_index_id=%s AND job_type=%s FOR UPDATE""",
+                    (job_id, worker_id, session_id, embedding_index_id, job_type),
                 ).fetchone()
                 if not status_row or status_row[0] != "running":
                     return False
+                if job_type == "rebuild":
+                    check_rebuild_coverage(connection, job_id, embedding_index_id)
                 self._replace_session_chunks(
                     connection, job_id, session_id, embedding_index_id, job_type,
                 )
@@ -83,6 +91,7 @@ class PostgresIndexStaging:
                        worker_id=NULL, lease_expires_at=NULL
                        WHERE id=%s""", (job_id,),
                 )
+                publish_index_ready(connection, embedding_index_id)
             return True
         except psycopg.Error as error:
             raise ExternalIntegrationError("PostgreSQL index commit failed.") from error
@@ -137,52 +146,6 @@ class PostgresIndexStaging:
                VALUES (%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
             link_rows,
         )
-
-    @staticmethod
-    def _replace_session_chunks(
-        connection, job_id: str, session_id: str,
-        embedding_index_id: str, job_type: str,
-    ) -> None:
-        if job_type == "rebuild":
-            connection.execute(
-                "DELETE FROM rag_chunks WHERE embedding_index_id=%s",
-                (embedding_index_id,),
-            )
-        else:
-            connection.execute(
-                """DELETE FROM rag_chunks WHERE embedding_index_id=%s AND id IN (
-                 SELECT DISTINCT cm.chunk_id FROM rag_chunk_messages cm
-                 JOIN indexing_job_messages jm ON jm.message_id=cm.message_id
-                 WHERE cm.embedding_index_id=%s AND jm.job_id=%s)""",
-                (embedding_index_id, embedding_index_id, job_id),
-            )
-        connection.execute(PostgresIndexStaging._commit_sql(), (job_id,))
-        connection.execute(
-            """DELETE FROM rag_chunk_messages WHERE embedding_index_id=%s AND chunk_id IN
-               (SELECT id FROM rag_staged_chunks WHERE job_id=%s)""",
-            (embedding_index_id, job_id),
-        )
-        connection.execute(
-            """INSERT INTO rag_chunk_messages
-               (embedding_index_id,chunk_id,message_id,position)
-               SELECT embedding_index_id,chunk_id,message_id,position FROM rag_staged_chunk_messages
-               WHERE job_id=%s""", (job_id,),
-        )
-        connection.execute("DELETE FROM rag_staged_chunks WHERE job_id=%s", (job_id,))
-
-    @staticmethod
-    def _commit_sql() -> str:
-        return """INSERT INTO rag_chunks
-            (embedding_index_id,id,content,authors,source_message_ids,channel,started_at,ended_at,
-             embedding_model,embedding,metadata)
-            SELECT embedding_index_id,id,content,authors,source_message_ids,channel,started_at,ended_at,
-                   embedding_model,embedding,metadata
-            FROM rag_staged_chunks WHERE job_id=%s
-            ON CONFLICT(embedding_index_id,id) DO UPDATE SET content=EXCLUDED.content,
-              authors=EXCLUDED.authors, source_message_ids=EXCLUDED.source_message_ids,
-              channel=EXCLUDED.channel, started_at=EXCLUDED.started_at,
-              ended_at=EXCLUDED.ended_at, embedding_model=EXCLUDED.embedding_model,
-              embedding=EXCLUDED.embedding, metadata=EXCLUDED.metadata, updated_at=NOW()"""
 
     @staticmethod
     def _to_row(item: EmbeddedChunk) -> tuple:

@@ -66,7 +66,8 @@ def queue_all_messages(connection, index_id: str, job_type: str) -> Optional[str
 
 def queue_missing_messages(connection, index_id: str) -> Optional[str]:
     condition = "NOT EXISTS (SELECT 1 FROM rag_chunk_messages link WHERE " \
-                "link.embedding_index_id=%s AND link.message_id=message.external_id) " \
+                "link.embedding_index_id=%s AND link.message_id=message.external_id " \
+                "AND (link.source_updated_at IS NULL OR link.source_updated_at=message.updated_at)) " \
                 "AND NOT EXISTS (SELECT 1 FROM ingestion_session_messages pending " \
                 "JOIN indexing_jobs job ON job.session_id=pending.session_id WHERE " \
                 "pending.message_id=message.external_id AND job.embedding_index_id=%s " \
@@ -74,6 +75,18 @@ def queue_missing_messages(connection, index_id: str) -> Optional[str]:
     return queue_messages(
         connection, index_id, "sync", condition, (index_id, index_id),
     )
+
+
+def publish_index_ready(connection, index_id: str, catch_up=queue_missing_messages) -> None:
+    previous = connection.execute(
+        "SELECT status,auto_sync FROM embedding_indexes WHERE id=%s FOR UPDATE", (index_id,),
+    ).fetchone()
+    connection.execute(
+        """UPDATE embedding_indexes SET status='ready',last_error=NULL,
+           updated_at=NOW() WHERE id=%s""", (index_id,),
+    )
+    if previous and previous[0] == "building" and previous[1]:
+        catch_up(connection, index_id)
 
 
 def queue_messages(
