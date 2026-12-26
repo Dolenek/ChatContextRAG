@@ -33,7 +33,10 @@ Compare the same fixture size, host and repeat count. Scale runs are manual.
 
 Use `python -m benchmarks.chronology` with `POSTGRES_TEST_DSN` to measure
 the share of eight days represented by eight results when 40 high-scoring
-proposals on day one compete with seven lower-ranked updates. Run
+proposals on day one compete with seven lower-ranked updates. Two additional
+cases reuse one confirmation text on all eight days. One has a vector for the
+first occurrence and one has only text. Both check exact message IDs across
+time and source boundaries. Run
 `python -m benchmarks.query_plans` against the generated benchmark database
 for read-only EXPLAIN ANALYZE with buffer counts. The typo cases explicitly
 request fuzzy mode. Author questions use their labelled author filter.
