@@ -77,6 +77,9 @@ class ChatSourceChunk(BaseModel):
 
 
 class ChatSource(BaseModel):
+    # Source order can exceed JavaScript integer precision. Use it to sort the
+    # report on the server and persist the resulting order, not the sort key.
+    message_order: Optional[int] = Field(default=None, exclude=True)
     evidence_id: Optional[str] = Field(default=None, pattern=r"^E[1-9][0-9]*$")
     cited: bool = False
     content_truncated: bool = False

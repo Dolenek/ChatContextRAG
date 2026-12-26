@@ -33,6 +33,10 @@ The model returns JSON items of kind `event`, `outcome`, `conflict` or
 `inference` with plain text and one to eight evidence IDs. The server checks
 the IDs, derives author and timestamp from the first source, and orders events
 by that timestamp with undated events last. Source time is the message time.
+Events with identical timestamps are grouped by source and conversation,
+then ordered by the original message position and ID when available. This
+tie-breaker does not imply causality across conversations. The server stores
+the sorted report without exposing the numeric position to the browser.
 Claims without valid references are retried once when possible, then omitted.
 Missing evidence, invalid items and unresolved gaps produce an incomplete
 report. Reference checks cannot prove the truth of a claim.

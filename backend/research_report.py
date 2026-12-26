@@ -37,11 +37,21 @@ def _item(raw, evidence):
         return None
 
 
-def _order(item):
+def _order(item, evidence):
     timestamp = item.timestamp
     if timestamp and timestamp.tzinfo is None:
         timestamp = timestamp.replace(tzinfo=timezone.utc)
-    return ORDER.index(item.kind), timestamp is None, timestamp
+    if timestamp:
+        timestamp = timestamp.astimezone(timezone.utc)
+    chronological = (ORDER.index(item.kind), timestamp is None, timestamp)
+    if not timestamp or item.kind != "event":
+        return chronological
+    source = evidence[item.evidence_ids[0]]
+    order = source.message_order
+    return (
+        *chronological, source.source_type, source.conversation_id or source.channel_id or "",
+        order is None, order, source.source_message_ids[0] if order is not None else "",
+    )
 
 
 def _line(item, language):
@@ -73,7 +83,7 @@ def parse_report(text, registry):
             break
         valid.append(item)
     return ResearchReport(
-        language=language, items=sorted(valid, key=_order),
+        language=language, items=sorted(valid, key=lambda item: _order(item, evidence)),
         incomplete=invalid or not valid or raw.get("incomplete") is not False,
     ), invalid
 
