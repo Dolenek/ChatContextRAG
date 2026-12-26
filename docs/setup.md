@@ -180,7 +180,7 @@ normalized server origin; use **Zavřít / zapomenout průběh** before starting
 with a different server. Forgetting does not roll back messages already accepted
 by the server.
 
-Every HTTP request has a 30-second timeout and may also be cancelled by its
+Each migration request has a 30-second timeout and may also be cancelled by its
 caller. A timed-out local export page triggers a short `/health` probe. If it
 fails, Electron shows **Obnovuji lokální backend**, terminates only its managed
 Python process tree, starts FastAPI with the same internal token, waits for
@@ -293,8 +293,13 @@ possible. The textual export still contains media placeholders.
    enter a name for a new conversation.
 5. Choose **Importovat a zaindexovat**.
 
-The import is fully parsed before a database session is created. Re-importing
-the same export only adds deterministic new entries. WhatsApp exports have no
+The import is fully validated before a database session is created. The gateway
+and desktop clients allow up to 295 seconds for previews and imports. A proxy
+may time out sooner. After a timeout, retry with the same file and destination.
+Re-import the complete export into the same conversation to repair ordering
+when timestamps coincide. Changed rows can require fresh embeddings.
+
+Re-importing the same export only adds new entries. WhatsApp exports have no
 stable message IDs, so an edited historical entry may be stored as a new message.
 ZIP archives with multiple text entries must identify one entry; binary entries
 are ignored. Text over 50 MiB, invalid UTF-8, unknown formats, and suspicious ZIP

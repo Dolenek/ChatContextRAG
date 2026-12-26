@@ -198,7 +198,9 @@ The web login presents the full transparent Chat Context lockup, with white
 **Chat** and violet **Context**, over its existing dark card background. Brand
 assets are available before authentication so the login page can load them;
 other renderer files remain protected. The web adapter uses browser file
-selection and multipart requests for WhatsApp exports. Its runtime capabilities
+selection and multipart requests for WhatsApp exports. Only the latest successful
+preview enables import. Destination, date and file controls are locked during a
+write. Retrying the same selection reuses its new conversation ID. Its runtime capabilities
 keep the local scanner and desktop connection target hidden. Authenticated GET reads start in
 parallel with the session request; mutations wait for that request to obtain the
 CSRF token. `/api/events` supplies best-effort indexing and bot progress over

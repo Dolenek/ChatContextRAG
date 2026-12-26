@@ -1,4 +1,6 @@
 const DEFAULT_TIMEOUT_MS = 30_000;
+const IMPORT_TIMEOUT_MS = 295_000;
+const WHATSAPP_UPLOADS = new Set(["/imports/whatsapp", "/imports/whatsapp/preview"]);
 const { consumeNdjsonResponse } = require("./ndjson-stream");
 
 class BackendClient {
@@ -60,7 +62,8 @@ class BackendClient {
   }
 
   async performRequest(method, path, fetchOptions, requestOptions) {
-    const timeoutMs = requestOptions.timeoutMs ?? this.timeoutMs;
+    const isUpload = method === "POST" && WHATSAPP_UPLOADS.has(path);
+    const timeoutMs = requestOptions.timeoutMs ?? (isUpload ? IMPORT_TIMEOUT_MS : this.timeoutMs);
     const cancellation = createCancellation(requestOptions.signal, timeoutMs);
     const endpoint = `${this.baseUrl}${path}`;
     try {

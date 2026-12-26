@@ -80,9 +80,10 @@ class RemoteIntegrationIpcController {
 
   async sendWhatsAppFile(endpoint, options = {}) {
     if (!this.selectedWhatsAppPath) throw new Error("Nejdřív vyberte WhatsApp export.");
-    const payload = fs.readFileSync(this.selectedWhatsAppPath);
+    const filePath = this.selectedWhatsAppPath;
+    const payload = await fs.promises.readFile(filePath);
     const form = new FormData();
-    form.append("export_file", new Blob([payload]), path.basename(this.selectedWhatsAppPath));
+    form.append("export_file", new Blob([payload]), path.basename(filePath));
     for (const [key, value] of Object.entries(options)) {
       if (value !== null && value !== undefined && value !== "") form.append(key, String(value));
     }

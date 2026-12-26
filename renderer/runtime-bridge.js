@@ -156,7 +156,7 @@
       const finish = (file) => {
         if (settled) return;
         settled = true;
-        selectedWhatsAppFile = file;
+        if (file) selectedWhatsAppFile = file;
         resolve(file ? { fileName: file.name } : null);
       };
       input.type = "file";
