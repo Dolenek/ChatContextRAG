@@ -35,7 +35,10 @@ The gateway exposes an explicit allowlist rather than every FastAPI route:
   answer generation and delivery audit, and paginated history. Its complete
   contract is documented in [Discord bot](discord-bot.md).
 - `POST /imports/whatsapp/preview` validates and previews a multipart export.
-- `POST /imports/whatsapp` imports a validated multipart export and queues it.
+- `POST /imports/whatsapp` validates a multipart export before writing batches.
+  Eligible indexes are queued on success. A storage failure stops the session
+  without queuing a partial job. Previously committed batches remain in the
+  archive and can be retried with the same conversation ID.
 - `GET /indexing/jobs?status=active` returns every queued and running job in one
   bounded query. `GET /indexing/jobs/{id}`, retry, cancel, and pending endpoints
   manage individual jobs. Job views include source type plus conversation and
