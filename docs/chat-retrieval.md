@@ -65,8 +65,9 @@ The internal read-only tools are:
 - `read_message_context(evidence_id, before_count, after_count)`: accepts only an
   evidence ID already issued in the loop and reads zero to ten messages on each
   side of its anchor. At least one neighbor is required. This read follows
-  `message_order`, ignores the indexing 20-minute boundary, and never leaves the
-  anchor's source conversation.
+  `message_order` with `external_id` as a tie-breaker, ignores the indexing
+  20-minute boundary, and stays in the source conversation. An anchor outside
+  its inherited calendar interval yields no messages.
 
 Scope is not a model-controlled tool argument. The executor always attaches the
 scope from `ChatRequest`. Direct text search sees every stored raw message inside

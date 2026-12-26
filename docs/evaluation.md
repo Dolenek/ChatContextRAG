@@ -37,3 +37,12 @@ proposals on day one compete with seven lower-ranked updates. Run
 `python -m benchmarks.query_plans` against the generated benchmark database
 for read-only EXPLAIN ANALYZE with buffer counts. The typo cases explicitly
 request fuzzy mode. Author questions use their labelled author filter.
+
+## Original message context
+
+After the scale run, `python -m benchmarks.message_context` reads ten messages
+on both sides of the middle synthetic message in its own conversation. Each
+sample checks the exact 21 IDs in order. The JSON reports SQL and row fetching
+time on fresh connections, excluding connection setup. The execution plan
+includes index scan rows and shared buffers. This is the `read_message_context`
+tool query, independent of the smaller full-text expansion window.

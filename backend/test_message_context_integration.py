@@ -90,9 +90,34 @@ def test_message_context_inherits_search_date_range() -> None:
             message_ids[3], 10, 10, time_range=time_range,
         )
         assert [message.external_id for message in context] == message_ids[2:5]
+        for outside in (message_ids[1], message_ids[5]):
+            assert repository.load_message_context(
+                outside, 10, 10, time_range=time_range,
+            ) == []
     finally:
         repository.delete_session(session.session_id)
         delete_context_messages(TEST_DSN, message_ids)
+
+
+@pytest.mark.skipif(not TEST_DSN, reason="POSTGRES_TEST_DSN is not configured")
+def test_context_breaks_equal_order_ties_by_external_id_and_honors_zero_limits() -> None:
+    room = f"same-order-{uuid.uuid4().hex}"
+    repository = PostgresRawMessageRepository(TEST_DSN)
+    repository.ensure_schema()
+    session = repository.create_session(IngestionSessionRequest(
+        source_type="test", conversation_id=room,
+    ))
+    ids = [f"{room}-{suffix}" for suffix in "abcdefg"]
+    try:
+        repository.store_messages(session.session_id, [
+            context_message(key, room, 1) for key in reversed(ids)
+        ])
+        for before, after in ((1, 2), (3, 0), (0, 3)):
+            context = repository.load_message_context(ids[3], before, after)
+            assert [item.external_id for item in context] == ids[3 - before:4 + after]
+    finally:
+        repository.delete_session(session.session_id)
+        delete_context_messages(TEST_DSN, ids)
 
 
 def context_message(message_id: str, conversation_id: str, order: int):

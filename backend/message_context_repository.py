@@ -54,34 +54,36 @@ class PostgresMessageContextReader:
 
     @staticmethod
     def _query() -> str:
-        columns = """m.external_id,m.author,c.content,m.sent_at,m.channel,
-                     m.channel_id,m.guild_id,m.source_type,m.conversation_id,
-                     m.conversation_label,m.container_id,m.container_label,
-                     m.source_metadata,m.message_order"""
-        return f"""WITH anchor AS (
-                  SELECT external_id,source_type,conversation_id,message_order,
-                         %s::timestamptz range_start,%s::timestamptz range_end
-                  FROM source_messages WHERE external_id=%s
-                    AND (%s::text IS NULL OR source_type=%s)
-                    AND (%s::text IS NULL OR conversation_id=%s)),
-                nearby_ids AS (
-                  (SELECT m.external_id,m.message_order FROM source_messages m,anchor a
-                   WHERE m.source_type=a.source_type AND m.conversation_id=a.conversation_id
-                     AND m.message_order<a.message_order
-                     AND (a.range_start IS NULL OR m.sent_at>=a.range_start)
-                     AND (a.range_end IS NULL OR m.sent_at<a.range_end)
-                   ORDER BY m.message_order DESC,m.external_id DESC LIMIT %s)
-                  UNION ALL
-                  (SELECT m.external_id,m.message_order FROM source_messages m,anchor a
-                   WHERE m.external_id=a.external_id)
-                  UNION ALL
-                  (SELECT m.external_id,m.message_order FROM source_messages m,anchor a
-                   WHERE m.source_type=a.source_type AND m.conversation_id=a.conversation_id
-                     AND m.message_order>a.message_order
-                     AND (a.range_start IS NULL OR m.sent_at>=a.range_start)
-                     AND (a.range_end IS NULL OR m.sent_at<a.range_end)
-                   ORDER BY m.message_order,m.external_id LIMIT %s))
-                SELECT {columns} FROM nearby_ids nearby
-                JOIN source_messages m ON m.external_id=nearby.external_id
-                JOIN message_contents c ON c.content_hash=m.content_hash
-                ORDER BY nearby.message_order,m.external_id"""
+        # Keep the ordered limits inside the two correlated probes. Otherwise
+        # PostgreSQL can walk the global order and filter other rooms afterwards.
+        return """WITH anchor AS (
+              SELECT external_id,source_type,conversation_id,message_order,sent_at,
+                     %s::timestamptz range_start,%s::timestamptz range_end
+              FROM source_messages WHERE external_id=%s
+                AND (%s::text IS NULL OR source_type=%s)
+                AND (%s::text IS NULL OR conversation_id=%s))
+            SELECT m.external_id,m.author,c.content,m.sent_at,m.channel,
+                   m.channel_id,m.guild_id,m.source_type,m.conversation_id,
+                   m.conversation_label,m.container_id,m.container_label,
+                   m.source_metadata,m.message_order
+            FROM anchor a CROSS JOIN LATERAL (
+              (SELECT n.external_id FROM source_messages n
+               WHERE (n.source_type,n.conversation_id)=(a.source_type,a.conversation_id)
+                 AND (n.message_order,n.external_id)<(a.message_order,a.external_id)
+                 AND (a.range_start IS NULL OR n.sent_at>=a.range_start)
+                 AND (a.range_end IS NULL OR n.sent_at<a.range_end)
+               ORDER BY n.message_order DESC,n.external_id DESC LIMIT %s)
+              UNION ALL SELECT a.external_id
+              UNION ALL
+              (SELECT n.external_id FROM source_messages n
+               WHERE (n.source_type,n.conversation_id)=(a.source_type,a.conversation_id)
+                 AND (n.message_order,n.external_id)>(a.message_order,a.external_id)
+                 AND (a.range_start IS NULL OR n.sent_at>=a.range_start)
+                 AND (a.range_end IS NULL OR n.sent_at<a.range_end)
+               ORDER BY n.message_order,n.external_id LIMIT %s)
+            ) nearby
+            JOIN source_messages m ON m.external_id=nearby.external_id
+            JOIN message_contents c ON c.content_hash=m.content_hash
+            WHERE (a.range_start IS NULL OR a.sent_at>=a.range_start)
+              AND (a.range_end IS NULL OR a.sent_at<a.range_end)
+            ORDER BY m.message_order,m.external_id"""
