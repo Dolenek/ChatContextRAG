@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import Iterable, Optional
 
 from backend.chat_service import DatabaseChatService
 from backend.indexing_worker import PersistentIndexingWorker
@@ -37,6 +37,11 @@ class MessageIngestionService:
             imported_count=stored_count, chunk_count=0, messages=request.messages,
             raw_stored_count=stored_count, unique_content_count=unique_count,
         )
+
+    def ingest_batches(self, session_id: str, batches: Iterable[ImportRequest]) -> int:
+        normalized = (self.normalizer.normalize(batch.messages) for batch in batches)
+        imported, _ = self.raw_repository.store_batches(session_id, normalized)
+        return imported
 
     def create_session(self, request: IngestionSessionRequest) -> IngestionSessionView:
         return self.raw_repository.create_session(request)

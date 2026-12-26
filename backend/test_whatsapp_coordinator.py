@@ -94,6 +94,9 @@ class FakeIngestionService:
         self.sessions.append(request)
         return IngestionSessionView(session_id="session-1", status="running")
 
+    def ingest_batches(self, session_id, batches):
+        return sum(self.ingest(batch).imported_count for batch in batches)
+
     def ingest(self, request):
         if self.fail_import:
             raise RuntimeError("storage failed")

@@ -238,13 +238,24 @@ container identities fall back to the legacy channel and guild fields. A blank
 author becomes the localized `Neznámý autor` fallback; connectors are responsible for supplying
 non-empty content and stable external IDs.
 
-Electron writes at most 400 messages in each `/messages/import` request. Raw
-writes use per-message advisory locks, upsert content and message identity, link
-the messages to the session, and refresh canonical occurrence counts in one
-transaction. The session total advances by the number of newly inserted links;
-an import page never recounts the complete growing session. Cursor-state writes
+Electron writes at most 400 messages in each `/messages/import` request. An
+export uses one database connection across batches, committing each batch before
+reading the next. A failed batch rolls back without undoing completed batches.
+
+The writer locks external IDs, reads existing hashes and order, then locks
+changed content hashes in a consistent order. One set-based upsert writes the
+messages. The same transaction applies net changes to occurrence counts and
+removes unreferenced text after edits. An unchanged message still links to a
+new ingestion session without rewriting the text or invalidating UI summaries.
+The session total advances by the number of new links. Cursor-state writes
 return their stored fields directly, while aggregate raw and indexed counts are
 computed only by the explicit state-list read.
+
+To measure PostgreSQL writes and retries, run `python -m benchmarks.ingestion`
+with a dedicated `POSTGRES_TEST_DSN`. Add `--unique` for distinct messages.
+Each run creates a fresh schema, checks row counts, order keys, timestamps and
+per-text occurrence totals, then removes the schema. Timings include parsing and
+normalization. Embeddings and background projections are disabled.
 
 ## Indexing
 

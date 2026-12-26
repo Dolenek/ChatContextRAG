@@ -33,8 +33,8 @@ Invalidation is part of the same PostgreSQL transaction as the canonical
 mutation. A committed write therefore cannot be followed by a response that
 claims its old projection is current.
 
-- A raw import or message edit increments the archive revision and every index
-  revision.
+- A batch with new or edited messages increments the archive revision and every
+  index revision. Linking unchanged messages to a session leaves revisions intact.
 - Atomic index publication increments the corresponding index revision.
 - Creating an index creates its empty queued projection state.
 - Activating an index queues an immediate refresh for that index.

@@ -11,13 +11,13 @@ from types import SimpleNamespace
 from backend.whatsapp_import import WhatsAppImportCoordinator
 
 
-def fixture(size):
+def fixture(size, unique=False):
     start = datetime(2025, 1, 13)
     payload = bytearray()
     for index in range(size):
         if index % 17 == 0:
             when = (start + timedelta(minutes=index // 17)).strftime("%d/%m/%Y %H:%M")
-        payload.extend(f"{when} - Jana: Změna číslo {index % 13}\n".encode())
+        payload.extend(f"{when} - Jana: Změna číslo {index if unique else index % 13}\n".encode())
     return bytes(payload)
 
 
@@ -30,6 +30,9 @@ class CountingIngestion:
     @staticmethod
     def create_session(_request):
         return SimpleNamespace(session_id="test")
+
+    def ingest_batches(self, session_id, batches):
+        return sum(self.ingest(batch).imported_count for batch in batches)
 
     def ingest(self, request):
         assert 1 <= len(request.messages) <= 400

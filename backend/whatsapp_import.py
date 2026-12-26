@@ -59,14 +59,15 @@ class WhatsAppImportCoordinator:
         if stream.requires_date_order and not date_order:
             raise ValueError("U nejednoznačného data zvolte DMY nebo MDY.")
         factory = WhatsAppInputFactory(conversation_id, conversation_label)
-        ordered = factory.validate_order(stream.messages())
+        parsed_count, ordered = factory.validate_export(stream.messages())
         messages = factory.generate(stream.messages(), ordered)
         session = self.ingestion_service.create_session(IngestionSessionRequest(
             source_type="whatsapp", conversation_id=conversation_id,
             conversation_label=conversation_label,
         ))
         try:
-            parsed_count, imported_count = self._store_batches(session.session_id, messages)
+            batches = self._batches(session.session_id, messages)
+            imported_count = self.ingestion_service.ingest_batches(session.session_id, batches)
             finished = self.ingestion_service.finish_session(
                 session.session_id, FinishIngestionRequest(reason="completed"),
             )
@@ -85,14 +86,9 @@ class WhatsAppImportCoordinator:
             indexing_job_id=finished.indexing_job_id,
         )
 
-    def _store_batches(
-        self, session_id: str, messages: Iterator[SourceMessageInput],
-    ) -> tuple[int, int]:
-        parsed_count = imported_count = 0
+    @staticmethod
+    def _batches(
+        session_id: str, messages: Iterator[SourceMessageInput],
+    ) -> Iterator[ImportRequest]:
         while batch := list(islice(messages, 400)):
-            parsed_count += len(batch)
-            response = self.ingestion_service.ingest(ImportRequest(
-                session_id=session_id, messages=batch,
-            ))
-            imported_count += response.imported_count
-        return parsed_count, imported_count
+            yield ImportRequest(session_id=session_id, messages=batch)
