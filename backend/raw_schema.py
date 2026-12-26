@@ -216,6 +216,7 @@ def chat_session_schema_statements() -> List[str]:
             ADD COLUMN IF NOT EXISTS evidence_character_limit INTEGER""",
         """ALTER TABLE chat_session_messages ADD COLUMN IF NOT EXISTS tool_activity JSONB
             NOT NULL DEFAULT '[]'""",
+        """ALTER TABLE chat_session_messages ADD COLUMN IF NOT EXISTS research JSONB""",
         """CREATE INDEX IF NOT EXISTS chat_sessions_recent
             ON chat_sessions(updated_at DESC,id)""",
     ]

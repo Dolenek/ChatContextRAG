@@ -55,7 +55,9 @@ an unmanaged fallback even when it has not been added manually.
 contract. Existing built-in OpenAI model records default to enabled; existing
 custom-provider records default to disabled. New and migrated records use a
 24,000-character evidence limit, which may be set from 4,000 through 48,000.
-Models without archive-tool support expose deterministic retrieval only. A model
+Models without archive-tool support expose deterministic retrieval only.
+Deep reconstruction uses the same tool capability and character limit as
+adaptive retrieval. It is never the default. A model
 marked as supported that returns an invalid tool protocol fails explicitly; the
 backend never falls back to deterministic retrieval. The full behavior is in
 [Chat retrieval and archive tools](chat-retrieval.md).

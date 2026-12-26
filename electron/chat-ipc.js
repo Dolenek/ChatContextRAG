@@ -13,6 +13,8 @@ class ChatIpcController {
   async streamAnswer(event, input) {
     let finalResponse = null;
     const cancellation = new AbortController();
+    const timeout = input.request.retrieval_mode === "deep"
+      ? { timeoutMs: 250_000 } : { timeoutMs: 130_000 };
     const abort = () => cancellation.abort();
     event.sender.once?.("destroyed", abort);
     try {
@@ -23,7 +25,7 @@ class ChatIpcController {
           else if (record.type === "error") throw streamError(record);
           else this.forwardActivity(event, input.requestId, record);
         },
-        { timeoutMs: 130_000, signal: cancellation.signal },
+        { ...timeout, signal: cancellation.signal },
       );
     } finally {
       event.sender.removeListener?.("destroyed", abort);

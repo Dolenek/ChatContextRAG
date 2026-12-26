@@ -1,11 +1,11 @@
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, Query, Request
 from fastapi.responses import StreamingResponse
 
 from backend.chat_models import (
     ChatRequest, ChatResponse, ChatScopeList, ChatSessionDetail,
     ChatSessionRename, ChatSessionSummary,
 )
-from backend.chat_stream import stream_chat_records
+from backend.chat_stream import http_chat_records
 from backend.chat_service import DatabaseChatService
 
 
@@ -21,9 +21,9 @@ def register_chat_routes(
         return chat_service.answer(request)
 
     @application.post("/chat/stream")
-    def stream_chat(request: ChatRequest) -> StreamingResponse:
+    def stream_chat(request: ChatRequest, http: Request) -> StreamingResponse:
         return StreamingResponse(
-            stream_chat_records(chat_service, request),
+            http_chat_records(chat_service, request, http),
             media_type="application/x-ndjson",
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
         )

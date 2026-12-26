@@ -1,11 +1,12 @@
 from typing import Callable, List, Optional
 
 from backend.chat_evidence import deterministic_answer
+from backend.chat_cancellation import check_cancelled
 from backend.adaptive_chat import AdaptiveChatOrchestrator
-from backend.archive_time import ArchiveTimeRange
+from backend.chat_retrieval import ChatRetrieval
 from backend.archive_tools import ArchiveContextReader, ScopedArchiveTools
 from backend.chat_models import (
-    ChatRequest, ChatResponse, ChatScope, ChatScopeList, ChatSessionDetail,
+    ChatRequest, ChatResponse, ChatScopeList, ChatSessionDetail,
     ChatSessionSummary, ChatSource,
 )
 from backend.chat_source_projection import project_chat_sources
@@ -21,7 +22,7 @@ from backend.source_context import SourceContextProjector
 from backend.vector_models import RetrievedChunk
 
 
-class DatabaseChatService(ChatSessionAccess):
+class DatabaseChatService(ChatSessionAccess, ChatRetrieval):
     def __init__(
         self, repository: VectorRepository, embedding_provider: EmbeddingProvider,
         chat_provider: ChatProvider,
@@ -61,6 +62,7 @@ class DatabaseChatService(ChatSessionAccess):
             response = self._answer_with_selected_models(request, activity_callback)
         else:
             response = self._answer_with_default_models(request, activity_callback)
+        check_cancelled()
         return self._store_answer(request, response)
 
     def _answer_with_default_models(
@@ -68,7 +70,7 @@ class DatabaseChatService(ChatSessionAccess):
     ) -> ChatResponse:
         provider_id = request.chat_provider_id or self.default_chat_provider_id
         model = request.chat_model or self.default_chat_model
-        if request.retrieval_mode == "adaptive":
+        if request.retrieval_mode in ("adaptive", "deep"):
             search = lambda query, deadline, time_range=None: self._default_search(
                 query, request.scope, deadline, time_range,
             )
@@ -101,7 +103,7 @@ class DatabaseChatService(ChatSessionAccess):
         if not model:
             raise ValueError("No chat model is configured.")
         chat_provider = self.provider_registry.create_chat_provider(provider_id, model)
-        if request.retrieval_mode == "adaptive":
+        if request.retrieval_mode in ("adaptive", "deep"):
             search = lambda query, deadline, time_range=None: self._selected_search(
                 query, request.scope, embedding_provider, active_index, deadline,
                 time_range,
@@ -136,7 +138,8 @@ class DatabaseChatService(ChatSessionAccess):
         return ChatResponse(
             answer=answer, sources=sources, chat_provider_id=provider_id,
             chat_model=model, reasoning_effort=request.reasoning_effort,
-            embedding_index_id=embedding_index_id, retrieval_mode="adaptive",
+            embedding_index_id=embedding_index_id, retrieval_mode=request.retrieval_mode,
+            research=orchestrator.research,
             evidence_character_limit=request.evidence_character_limit,
             tool_activity=activities,
         )
@@ -159,55 +162,6 @@ class DatabaseChatService(ChatSessionAccess):
             reasoning_effort=request.reasoning_effort,
             embedding_index_id=embedding_index_id,
             retrieval_mode="deterministic", evidence_character_limit=None,
-        )
-
-    def _default_search(
-        self, query: str, scope: Optional[ChatScope], deadline: float,
-        time_range: Optional[ArchiveTimeRange],
-    ):
-        embedding = self._adaptive_embedding(self.embedding_provider, query, deadline)
-        return self._retrieve(query, embedding, scope, time_range)
-
-    def _selected_search(
-        self, query, scope, embedding_provider, active_index, deadline, time_range,
-    ):
-        embedding = self._adaptive_embedding(embedding_provider, query, deadline)
-        return self._selected_chunks(query, embedding, scope, active_index, time_range)
-
-    @staticmethod
-    def _adaptive_embedding(provider, query, deadline):
-        bounded_embed = getattr(provider, "embed_texts_before", None)
-        embeddings = bounded_embed([query], deadline) if bounded_embed else (
-            provider.embed_texts([query])
-        )
-        return embeddings[0]
-
-    def _selected_chunks(
-        self, query, embedding, scope, active_index, time_range=None,
-    ):
-        arguments = (
-            query, embedding, self.retrieval_limit, scope,
-            active_index.embedding_index_id, active_index.dimensions,
-        )
-        return self.hybrid_repository.search_hybrid(
-            *arguments, time_range,
-        ) if time_range else self.hybrid_repository.search_hybrid(*arguments)
-
-    def _retrieve(
-        self, question: str, query_embedding: List[float], scope: Optional[ChatScope],
-        time_range: Optional[ArchiveTimeRange] = None,
-    ) -> List[RetrievedChunk]:
-        if self.hybrid_repository:
-            arguments = (question, query_embedding, self.retrieval_limit, scope)
-            hybrid_chunks = self.hybrid_repository.search_hybrid(
-                *arguments, time_range=time_range,
-            ) if time_range else self.hybrid_repository.search_hybrid(*arguments)
-            if hybrid_chunks:
-                return hybrid_chunks
-            if time_range:
-                return []
-        return self.repository.search_similar(
-            query_embedding, self.retrieval_limit, scope,
         )
 
     def _workspace_timezone(self) -> str:

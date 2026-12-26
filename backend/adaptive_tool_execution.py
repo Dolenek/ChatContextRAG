@@ -4,6 +4,7 @@ from typing import List
 
 from pydantic import ValidationError
 
+from backend.chat_cancellation import check_cancelled
 from backend.agent_protocol import AgentToolCall, AgentToolOutput
 from backend.archive_time import resolve_archive_time_range
 from backend.archive_tool_contracts import (
@@ -17,8 +18,9 @@ MAX_ADDITIONAL_ARCHIVE_ACTIONS = 2
 
 
 def check_adaptive_deadline(deadline: float) -> None:
-    if time.monotonic() > deadline:
-        raise ExternalIntegrationError("Adaptive chat exceeded its 120 second deadline.")
+    check_cancelled()
+    if time.monotonic() >= deadline:
+        raise ExternalIntegrationError("Archive chat exceeded its deadline.")
 
 
 class AdaptiveArchiveToolExecutor:
@@ -54,10 +56,12 @@ class AdaptiveArchiveToolExecutor:
                 calls[0], self._optional_failure_code(calls[0].name),
             )
 
-    def additional_outputs(self, calls, registry, deadline) -> List[AgentToolOutput]:
+    def additional_outputs(
+        self, calls, registry, deadline, limit=MAX_ADDITIONAL_ARCHIVE_ACTIONS,
+    ) -> List[AgentToolOutput]:
         outputs = []
         for index, call in enumerate(calls):
-            if index >= MAX_ADDITIONAL_ARCHIVE_ACTIONS:
+            if index >= limit:
                 self.recorder.skip(call.name, "archive_action_limit")
                 outputs.append(self._error_output(call, "archive_action_limit"))
                 continue

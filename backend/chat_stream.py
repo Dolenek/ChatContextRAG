@@ -1,45 +1,67 @@
+import asyncio
 import json
 import queue
 import threading
 from typing import Iterator
 
+from backend.chat_cancellation import ChatStreamCancelled, stream_cancellation
 from backend.chat_sessions import ChatSessionNotFoundError
 from backend.openai_gateway import ExternalIntegrationError
 
 
-class ChatStreamCancelled(RuntimeError):
-    pass
+FINISHED = object()
 
 
-def stream_chat_records(chat_service, request) -> Iterator[str]:
+def _start_chat(chat_service, request, cancelled):
     records: queue.Queue = queue.Queue()
-    cancelled = threading.Event()
-    finished = object()
 
     def publish(event_type, activity) -> None:
         if cancelled.is_set():
             raise ChatStreamCancelled("Chat stream was disconnected.")
         records.put({
             "type": event_type,
-            "activity": activity.model_dump(mode="json"),
+            "progress" if event_type == "research_progress" else "activity": activity.model_dump(mode="json"),
         })
 
     def run_chat() -> None:
         try:
-            response = chat_service.answer(request, publish)
+            with stream_cancellation(cancelled):
+                response = chat_service.answer(request, publish)
             records.put({"type": "final", "response": response.model_dump(mode="json")})
         except ChatStreamCancelled:
             pass
         except Exception as error:
             records.put(_error_record(error))
         finally:
-            records.put(finished)
+            records.put(FINISHED)
 
     threading.Thread(target=run_chat, daemon=True, name="adaptive-chat-stream").start()
+    return records
+
+
+async def http_chat_records(chat_service, request, http):
+    cancelled = threading.Event()
+    records = _start_chat(chat_service, request, cancelled)
+    try:
+        while not await http.is_disconnected():
+            try:
+                record = await asyncio.to_thread(records.get, True, 0.1)
+            except queue.Empty:
+                continue
+            if record is FINISHED:
+                break
+            yield json.dumps(record, ensure_ascii=False) + "\n"
+    finally:
+        cancelled.set()
+
+
+def stream_chat_records(chat_service, request) -> Iterator[str]:
+    cancelled = threading.Event()
+    records = _start_chat(chat_service, request, cancelled)
     try:
         while True:
             record = records.get()
-            if record is finished:
+            if record is FINISHED:
                 break
             yield json.dumps(record, ensure_ascii=False) + "\n"
     finally:
