@@ -55,12 +55,25 @@ sources. It restores that answer's grounding after the user has selected
 or generated a newer answer.
 
 The composer uses an automatically growing textarea. Enter submits and
-Shift+Enter inserts a line break. The send button, Adaptive/Deterministic
-retrieval selector, and two-level model selector sit inside the composer card.
+Shift+Enter inserts a line break. The send button, retrieval selector, and two-level model selector sit inside the composer card.
 A new chat defaults to Adaptive only when the selected model enables archive
 tools. Changing model, mode, or relevant model configuration starts a new chat.
 A restored chat keeps its persisted mode and evidence limit instead of adopting
-later model-setting changes.
+later model-setting changes. Restoring a tool-based session with a model that
+no longer supports those tools opens the conversation read-only.
+
+**Hloubková analýza** opts into [deep research](chat-retrieval.md#deep-event-reconstruction).
+A composer notice displays the time, call and tool budgets and the cost warning.
+Adaptive and deep requests expose a stop button. Only completed question and
+answer pairs enter follow-up history. Deep progress includes the current phase,
+round and remaining actions. The final report groups dated events, outcomes,
+conflicts and inferences separately. It indicates incomplete results. Event
+timestamps refer to the first cited message and display in the device timezone.
+
+Clicking a resolved evidence ID in any answer opens its own saved context,
+focuses the cited message and scrolls it into view even beyond the preview limit.
+Cards mark referenced sources and indicate any text truncated for the model.
+Legacy answers without evidence IDs keep their source list and plain text.
 
 The context panel shows the total number of source messages and the largest
 leading set of preview cards that fits its measured height, with a maximum of
@@ -82,14 +95,14 @@ both the preview and complete-context modal. Retrieved chunks show the exact
 context used for that answer; historical records reconstructed from the active
 index are explicitly labeled as current rather than original context. Message
 and chunk text is inserted with DOM text properties rather than interpreted as
-HTML. There is no source-message navigation action. Discord and WhatsApp brand
+HTML. Source links stay inside the saved conversation. Discord and WhatsApp brand
 icons use the same local SVG sprite and do not depend on third-party assets.
 
 The context modal has `aria-modal`, an explicit label, a focus trap, and focus
 return. It closes from its close button, Escape, or the backdrop. Opening a new
 answer automatically opens the context drawer when the fixed panel is not
 available. Submitting a question immediately inserts an accessible assistant
-thinking card with three pulsing dots. Adaptive requests add live, ordered Czech
+thinking card with three pulsing dots. Adaptive and deep requests add live, ordered Czech
 status rows for archive search and context reads. All tool arguments are written
 through `textContent`. Success replaces the live list with a collapsed
 **Archivní kroky (N)** disclosure stored with that assistant turn; restored

@@ -8,7 +8,12 @@ window.toolActivityView = (() => {
 
   function updateLive(entry, record) {
     const region = entry?.querySelector?.(".tool-activity-live");
-    if (!region || !record?.activity) return;
+    if (!region) return;
+    if (record?.type === "research_progress") {
+      showResearchProgress(region, record.progress);
+      return;
+    }
+    if (!record?.activity) return;
     const activity = record.activity;
     let row = region.querySelector(`[data-tool-sequence="${activity.sequence}"]`);
     if (!row) {
@@ -18,6 +23,23 @@ window.toolActivityView = (() => {
     }
     row.className = `tool-activity-row ${activity.status}`;
     row.textContent = describe(activity);
+    region.classList.remove("hidden");
+    region.closest(".thinking-card")?.classList.add("has-tool-activity");
+  }
+
+  function showResearchProgress(region, progress) {
+    const phases = {
+      search: "Hledám zprávy", cross_check: "Ověřuji souvislosti",
+      synthesis: "Sestavuji časovou osu", validation: "Kontroluji citace", repair: "Opravuji citace",
+    };
+    let label = region.querySelector(".research-progress");
+    if (!label) {
+      label = document.createElement("li");
+      label.className = "research-progress";
+      region.prepend(label);
+    }
+    label.textContent = `${phases[progress.phase]} · kolo ${progress.round}/6`
+      + ` · zbývá ${progress.remaining_actions} z 10 kroků`;
     region.classList.remove("hidden");
     region.closest(".thinking-card")?.classList.add("has-tool-activity");
   }

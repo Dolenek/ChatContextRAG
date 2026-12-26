@@ -27,7 +27,7 @@ The database overview brings together archive status, indexing quality, time ran
 
 Chat Context unifies Discord and WhatsApp conversations in a canonical archive that preserves source, conversation, and author identity. It can manage multiple independent embedding indexes over the same data and expose the archive through a local Electron application, a remote Electron client, or a secured web interface.
 
-The project separates message collection from indexing. It prepares new vectors in staging tables and publishes them atomically only after the complete job succeeds. Answers remain traceable to original messages through hybrid full-text and vector retrieval in either deterministic mode or a server-bounded adaptive mode.
+The project separates message collection from indexing. It prepares new vectors in staging tables and publishes them atomically only after the complete job succeeds. Answers remain traceable to original messages through hybrid full-text and vector retrieval in deterministic, adaptive or deep research mode.
 
 ## Key features
 
@@ -82,12 +82,15 @@ flowchart TD
     OriginalMessages --> Prompt["Evidence + up to 8 previous turns"]
     Prompt --> Answer["Model answer"]
 
-    Mode -->|Adaptive| FirstTurn["Turn 1: forced search_archive"]
-    FirstTurn --> ScopedSearch["Server hybrid search + optional dates"]
+    Mode -->|Deep research| Research["Search and cross-check"]
+    Research --> Timeline["Timeline, outcomes, conflicts and inferences"]
+    Timeline --> Answer
+    Mode -->|Adaptive| FirstTurn["Initial archive query"]
+    FirstTurn --> ScopedSearch["Scoped text or hybrid search"]
     ScopedSearch --> EvidenceRegistry["Evidence registry E1, E2, ..."]
     EvidenceRegistry --> SecondTurn{"Model turn 2"}
     SecondTurn -->|Final answer| Answer
-    SecondTurn -->|Up to 2 more actions| ExtraTools["search_archive / read_message_context"]
+    SecondTurn -->|Up to 2 more actions| ExtraTools["Search again or read nearby messages"]
     ExtraTools --> ExpandedEvidence["Expanded evidence in the same scope"]
     ExpandedEvidence --> FinalTurn["Turn 3: final response with tools disabled"]
     FinalTurn --> Answer
@@ -96,7 +99,7 @@ flowchart TD
     GroundedResponse --> PersistedChat["Persisted session + safe tool audit"]
 ```
 
-Deterministic mode performs one hybrid retrieval pass. Adaptive mode lets the model refine its archive query and load bounded context around an already discovered message, but it cannot change source scope or exceed server limits. The complete contract is documented in [Chat retrieval and archive tools](docs/chat-retrieval.md).
+Deterministic mode performs one hybrid retrieval pass. Adaptive mode lets the model refine its archive query and load bounded context around an already discovered message, but it cannot change source scope or exceed server limits. Deep research reconstructs a timeline and labels model inferences separately. Click a citation to inspect the saved text shown to the model. Both tool-based modes support text search without a usable embedding index. The complete contract is documented in [Chat retrieval and archive tools](docs/chat-retrieval.md).
 
 ## Architecture
 

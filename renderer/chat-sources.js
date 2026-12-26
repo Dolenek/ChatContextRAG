@@ -3,7 +3,7 @@ let sourceChunkSequence = 0;
 function createChatSourceCard(source, options = {}) {
   const card = document.createElement("article");
   card.className = `chat-source-card ${options.mode === "detail" ? "source-detail-card" : ""}`;
-  card.setAttribute("aria-label", `Použitý zdroj ${options.index || 1}`);
+  card.setAttribute("aria-label", `Použitý zdroj ${source.evidence_id || options.index || 1}`);
   card.append(createSourceHeading(source, options.index || 1));
 
   const author = document.createElement("strong");
@@ -52,6 +52,12 @@ function createSourceFooter(source, chunk, onLayoutChange) {
   if (source.evidence_origin === "context") footer.append(createContextOrigin());
   else if (source.evidence_origin === "text_search") footer.append(createTextSearchOrigin());
   else footer.append(createMatchScore(source));
+  if (source.cited) {
+    const badge = document.createElement("span");
+    badge.className = "source-cited";
+    badge.textContent = "Citováno";
+    footer.append(badge);
+  }
   if (chunk) footer.append(createChunkToggle(chunk, onLayoutChange));
   return footer;
 }

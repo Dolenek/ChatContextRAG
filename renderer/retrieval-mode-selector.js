@@ -1,69 +1,59 @@
 window.retrievalModeSelector = (() => {
   const selector = document.querySelector("#retrieval-mode-select");
-  let selectedModel = defaultModelCapabilities();
-  let preserveSessionSelection = false;
+  const researchNotice = document.querySelector("#research-notice");
+  const toolModes = ["adaptive", "deep"];
+  let selectedModel = null;
+  let restoredLimit = null;
   let resetConversation = () => {};
 
   function bind(dependencies) {
     resetConversation = dependencies.resetConversation;
     selector.addEventListener("change", () => {
-      preserveSessionSelection = false;
+      restoredLimit = null;
+      updateAvailability();
       resetConversation("novým režimem vyhledávání");
     });
   }
 
-  function applyModel(modelSelection) {
-    selectedModel = normalizeCapabilities(modelSelection);
-    if (!preserveSessionSelection) selector.value = defaultMode();
-    updateAvailability();
+  function applyModel(model = {}) {
+    const changed = !selectedModel || selectedModel.model !== model.model
+      || selectedModel.providerId !== model.providerId
+      || selectedModel.supportsArchiveTools !== model.supportsArchiveTools;
+    selectedModel = { ...model };
+    if (changed) release();
+    else updateAvailability();
   }
 
   function getSelection() {
     return {
       retrievalMode: selector.value,
-      evidenceCharacterLimit: selector.value === "adaptive"
-        ? selectedModel.evidenceCharacterLimit : null,
+      evidenceCharacterLimit: toolModes.includes(selector.value)
+        ? restoredLimit || selectedModel?.evidenceCharacterLimit || 24000 : null,
     };
   }
 
   function restore(retrievalMode, evidenceCharacterLimit) {
-    preserveSessionSelection = true;
     selector.value = retrievalMode || "deterministic";
-    if (evidenceCharacterLimit) selectedModel.evidenceCharacterLimit = evidenceCharacterLimit;
+    restoredLimit = evidenceCharacterLimit;
     updateAvailability();
-    return true;
+    return selector.value === "deterministic"
+      || Boolean(toolModes.includes(selector.value) && selectedModel?.supportsArchiveTools);
   }
 
   function release() {
-    preserveSessionSelection = false;
-    selector.value = defaultMode();
+    restoredLimit = null;
+    selector.value = selectedModel?.supportsArchiveTools ? "adaptive" : "deterministic";
     updateAvailability();
   }
 
   function updateAvailability() {
-    selector.querySelector("option[value='adaptive']").disabled =
-      !selectedModel.supportsArchiveTools;
-    if (!selectedModel.supportsArchiveTools && !preserveSessionSelection) {
-      selector.value = "deterministic";
+    for (const mode of toolModes) {
+      selector.querySelector(`option[value='${mode}']`).disabled = !selectedModel?.supportsArchiveTools;
     }
-    selector.title = selectedModel.supportsArchiveTools
+    researchNotice.classList.toggle("hidden", selector.value !== "deep");
+    selector.title = selectedModel?.supportsArchiveTools
       ? "Způsob práce s archivem"
       : "Vybraný model nepodporuje archivní nástroje";
-  }
-
-  function defaultMode() {
-    return selectedModel.supportsArchiveTools ? "adaptive" : "deterministic";
-  }
-
-  function normalizeCapabilities(modelSelection = {}) {
-    return {
-      supportsArchiveTools: Boolean(modelSelection.supportsArchiveTools),
-      evidenceCharacterLimit: modelSelection.evidenceCharacterLimit || 24000,
-    };
-  }
-
-  function defaultModelCapabilities() {
-    return { supportsArchiveTools: false, evidenceCharacterLimit: 24000 };
   }
 
   return { applyModel, bind, getSelection, release, restore };

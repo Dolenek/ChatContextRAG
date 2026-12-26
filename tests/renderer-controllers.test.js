@@ -6,45 +6,7 @@ const vm = require("node:vm");
 
 const projectRoot = path.resolve(__dirname, "..");
 
-class FakeClassList {
-  constructor() { this.values = new Set(); }
-  add(value) { this.values.add(value); }
-  remove(value) { this.values.delete(value); }
-  contains(value) { return this.values.has(value); }
-  toggle(value, force) {
-    const enabled = force === undefined ? !this.contains(value) : force;
-    enabled ? this.add(value) : this.remove(value);
-    return enabled;
-  }
-}
-
-class FakeElement {
-  constructor(tagName = "div") {
-    this.tagName = tagName;
-    this.children = [];
-    this.classList = new FakeClassList();
-    this.listeners = {};
-    this.value = "";
-    this.disabled = false;
-    this.textContent = "";
-  }
-  addEventListener(name, callback) { this.listeners[name] = callback; }
-  append(...children) { this.children.push(...children); }
-  replaceChildren(...children) { this.children = children; }
-  querySelector(selector) {
-    return selector === ".empty-chat"
-      ? this.children.find((child) => child.className === "empty-chat") || null : null;
-  }
-  remove() { this.removed = true; }
-  focus() { this.focused = true; }
-  setAttribute(name, value) { this[name] = value; }
-  get className() { return this._className || ""; }
-  set className(value) {
-    this._className = value;
-    this.classList = new FakeClassList();
-    value.split(/\s+/).filter(Boolean).forEach((item) => this.classList.add(item));
-  }
-}
+const { FakeElement } = require("./renderer-elements");
 
 test("chat controller sends bounded history and delegates safe message rendering", async () => {
   const questionInput = new FakeElement("input");
@@ -113,6 +75,8 @@ test("chat controller sends bounded history and delegates safe message rendering
   await context.window.chatController.submitQuestion({ preventDefault: () => {} });
 
   assert.deepEqual(Array.from(requests[0][1]), []);
+  assert.equal(requests[0][2].source_type, "discord");
+  assert.equal(requests[0][2].conversation_id, "20");
   assert.equal(requests[0][4], null);
   assert.equal(requests[0][3].reasoningEffort, "high");
   assert.equal(requests[0][3].retrievalMode, "adaptive");
@@ -247,6 +211,7 @@ function createFailedChatFixture() {
     resetComposer: () => { questionInput.value = ""; },
   };
   const window = {
+    retrievalModeSelector: { getSelection: () => ({ retrievalMode: "deterministic" }) },
     chatContext: { askDatabase: async () => { throw new Error("failed"); } },
     chatScopeSelector: { getSelectedScope: () => null },
     modelSelector: { getChatSelection: () => ({}), updateAvailability: () => {} },

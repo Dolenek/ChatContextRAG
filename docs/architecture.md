@@ -282,9 +282,9 @@ rebuilt and atomically replaces the old chunks.
 
 ## Retrieval and sources
 
-Chat supports the backward-compatible deterministic RAG path and a bounded
-adaptive path that exposes scoped, read-only archive tools to capable models.
-Both paths resolve model-visible evidence to original messages and preserve it in
+Chat supports deterministic RAG, adaptive search and deep event reconstruction.
+The two tool-based modes expose scoped, read-only archive tools to capable models.
+All three modes resolve model-visible evidence to original messages and preserve it in
 the chat-session source payload. The complete retrieval flow, security boundary,
 provider protocols, evidence limits, API fields, and persistence contract are
 documented in [Chat retrieval and archive tools](chat-retrieval.md).

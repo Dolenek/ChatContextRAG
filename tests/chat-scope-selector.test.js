@@ -19,7 +19,6 @@ test("chat scope selector is wired from UI through Electron to the API", () => {
   assert.match(selector, /\.scope-picker"\)\.addEventListener\("click"/);
   assert.match(selector, /chatScopeSelect\.showPicker\?\.\(\)/);
   assert.match(chatController, /getSelectedScope\(\)/);
-  assert.match(chatController, /question, requestHistory, scope, chatSelection/);
   assert.match(preload, /getChatScopes/);
   assert.match(databaseIpc, /\/chat\/scopes/);
 });

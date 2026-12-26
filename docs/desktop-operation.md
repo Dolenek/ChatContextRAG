@@ -8,7 +8,9 @@ layout without overwriting that preference.
 **New chat** retains the selected source and model, then chooses Adaptive only
 when that model enables archive tools. Adaptive requests have a 120-second
 backend deadline and a 130-second Electron/web streaming timeout. Ordinary API
-requests retain the shared 30-second timeout.
+requests retain the shared 30-second timeout. Select **Hloubková analýza**
+for [deep event reconstruction](chat-retrieval.md#deep-event-reconstruction).
+Use the stop button to interrupt either streaming mode.
 
 Recent backend-stored chats appear in the expanded rail. Selecting one restores
 ordered messages, sources, source scope, provider, model, reasoning effort,
@@ -45,7 +47,8 @@ scope as a model-controlled tool argument.
 ## Grounding and live archive steps
 
 The right panel shows every unique original message exposed to the model for the
-selected answer. Adaptive thinking cards also show `search_archive` and
+selected answer. Citation buttons open the corresponding saved message. Adaptive
+and deep thinking cards show `search_archive`, `search_text_occurrences` and
 `read_message_context` activity as NDJSON records arrive. After the final answer,
 the list becomes the collapsed **Archivní kroky (N)** disclosure and is restored
 with the assistant message later. Deterministic answers do not show this list.

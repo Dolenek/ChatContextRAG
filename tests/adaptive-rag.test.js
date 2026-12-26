@@ -17,7 +17,8 @@ test("retrieval selector defaults from model capability and preserves restored m
     querySelector: () => adaptiveOption,
   };
   const context = {
-    document: { querySelector: () => selector },
+    document: { querySelector: (id) => id === "#research-notice"
+      ? { classList: { toggle() {} } } : selector },
     window: {},
   };
   vm.runInNewContext(read("renderer/retrieval-mode-selector.js"), context);
@@ -31,7 +32,7 @@ test("retrieval selector defaults from model capability and preserves restored m
   retrieval.applyModel({ supportsArchiveTools: false, evidenceCharacterLimit: 24000 });
   assert.equal(selector.value, "deterministic");
   assert.equal(adaptiveOption.disabled, true);
-  assert.equal(retrieval.restore("adaptive", 4000), true);
+  assert.equal(retrieval.restore("adaptive", 4000), false);
   assert.deepEqual(JSON.parse(JSON.stringify(retrieval.getSelection())), {
     retrievalMode: "adaptive", evidenceCharacterLimit: 4000,
   });
