@@ -2,6 +2,7 @@
   if (window.chatContext) return;
 
   let sessionPromise = null;
+  let activeStream = null;
   let selectedWhatsAppFile = null;
   let eventSource = null;
   const subscribers = { indexing: new Set(), "discord-bot": new Set() };
@@ -59,7 +60,7 @@
       ...(selection.reasoningEffort
         ? { reasoning_effort: selection.reasoningEffort } : {}),
       retrieval_mode: selection.retrievalMode || "deterministic",
-      ...(selection.retrievalMode === "adaptive"
+      ...(["adaptive", "deep"].includes(selection.retrievalMode)
         ? { evidence_character_limit: selection.evidenceCharacterLimit } : {}),
       ...(sessionId ? { session_id: sessionId } : {}),
     };
@@ -68,10 +69,13 @@
   async function askDatabaseStreaming(
     question, history, scope, selection, sessionId, onActivity,
   ) {
-    const session = await ensureSession();
     const cancellation = new AbortController();
-    const timer = window.setTimeout(() => cancellation.abort(), 130_000);
+    activeStream = cancellation;
+    const timeoutMs = selection.retrievalMode === "deep" ? 250_000 : 130_000;
+    const timer = window.setTimeout(() => cancellation.abort("timeout"), timeoutMs);
     try {
+      const session = await ensureSession();
+      cancellation.signal.throwIfAborted();
       const response = await fetch("/api/chat/stream", {
         method: "POST", signal: cancellation.signal,
         headers: {
@@ -82,11 +86,13 @@
       if (!response.ok) return readResponse(response);
       return await consumeChatStream(response, onActivity);
     } catch (error) {
-      if (cancellation.signal.aborted) {
-        throw new Error("Adaptivní odpověď překročila časový limit 130 sekund.");
+      if (cancellation.signal.reason === "timeout") {
+        throw new Error(`Odpověď překročila časový limit ${timeoutMs / 1000} sekund.`);
       }
+      if (cancellation.signal.aborted) throw new Error("Odpověď byla zastavena.");
       throw error;
     } finally {
+      if (activeStream === cancellation) activeStream = null;
       window.clearTimeout(timer);
     }
   }
@@ -223,6 +229,7 @@
       body: chatRequest(question, history, scope, selection, sessionId),
     }),
     askDatabaseStreaming,
+    cancelChat: () => activeStream?.abort(),
     getChatScopes: () => api("/chat/scopes"),
     listChatSessions: (limit = 10) => api(`/chat/sessions?limit=${limit}`),
     getChatSession: (id) => api(`/chat/sessions/${encodeURIComponent(id)}`),

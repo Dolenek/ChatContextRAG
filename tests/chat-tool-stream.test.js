@@ -189,3 +189,45 @@ function streamRouter(backend) {
 function read(relativePath) {
   return fs.readFileSync(path.join(root, relativePath), "utf8");
 }
+
+test("only the originating Electron renderer can stop a deep stream", async () => {
+  const handlers = new Map();
+  const sender = new EventEmitter();
+  const backend = {
+    streamNdjson: async (_path, _body, publish, options) => {
+      assert.equal(options.timeoutMs, 250_000);
+      await new Promise((resolve) => options.signal.addEventListener("abort", resolve));
+      publish({ type: "final", response: { answer: "late" } });
+    },
+  };
+  new ChatIpcController({ handle: (name, fn) => handlers.set(name, fn) }, () => backend).register();
+  const cancel = handlers.get("database:cancel-stream");
+  const stream = handlers.get("database:ask-stream");
+  const input = { requestId: "unique", request: { retrieval_mode: "deep" } };
+  const pending = stream({ sender }, input);
+  assert.equal(cancel({ sender: new EventEmitter() }, "unique"), false);
+  assert.equal(cancel({ sender }, "old"), false);
+  await assert.rejects(stream({ sender }, input), /identifikátor/);
+  assert.equal(cancel({ sender }, "unique"), true);
+  await assert.rejects(pending, { code: "missing_final" });
+  assert.equal(cancel({ sender }, "unique"), false);
+  assert.equal(sender.listenerCount("destroyed"), 0);
+});
+
+test("web proxy preserves the deep research timeout and progress record", async () => {
+  const progress = { type: "research_progress", progress: { phase: "search", round: 1 } };
+  const router = streamRouter({
+    streamNdjson: async (_path, body, publish, options) => {
+      assert.equal(body.evidence_character_limit, 8000);
+      assert.equal(options.timeoutMs, 250_000);
+      publish(progress);
+    },
+  });
+  const request = Readable.from([Buffer.from(
+    '{"question":"when","retrieval_mode":"deep","evidence_character_limit":8000}',
+  )]);
+  request.method = "POST";
+  const response = streamingResponse();
+  await router.handle(request, response, new URL("https://archive.example/api/chat/stream"), {});
+  assert.deepEqual(JSON.parse(response.writes[0]), progress);
+});
