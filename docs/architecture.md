@@ -307,3 +307,8 @@ of writing directly to PostgreSQL. Stable source IDs must be namespaced when the
 can collide with existing Discord snowflakes. Connector-specific navigation or
 metadata belongs in `source_metadata` and chunk metadata; retrieval and chat
 scope code must remain source-neutral.
+
+## Evaluation
+
+See [Offline archive evaluation](evaluation.md) for retrieval quality checks
+and the isolated PostgreSQL scale benchmark.
