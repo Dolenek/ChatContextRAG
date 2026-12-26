@@ -171,8 +171,15 @@ existing evidence ID, not a second copy of the text.
 
 Adaptive evidence has a per-chat character limit from 4,000 through 48,000. A
 model configuration defaults to 24,000. At most 48 unique messages are exposed.
-The final fitting message may be shortened and carries `content_truncated`; later
-results carry `budget_exhausted`. The persisted and returned `sources` array
+When semantic results exceed a limit, all three chat modes share the remaining
+message slots and characters across ranked chunks. Short chunks release their
+unused share. Within a chunk the first message of each consecutive run of
+identical text by the same author takes priority over repetitions. Selected
+messages retain their original order. Direct text and context tools preserve
+their requested order. Earlier evidence IDs consume no additional slots.
+
+A shortened message carries `content_truncated`. The tool reports
+`budget_exhausted` when the limit is reached. The persisted and returned `sources` array
 contains every unique original message whose content was visible to the model,
 whether or not the answer cited it. Semantic results use
 `evidence_origin="search"`, direct occurrences use `"text_search"`, and

@@ -4,6 +4,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 from backend.chat_models import ChatSource
 from backend.archive_time import ArchiveTimeRange
 from backend.source_context import SourceContextProjector
+from backend.semantic_budget import semantic_sources
 
 
 MAX_EVIDENCE_MESSAGES = 48
@@ -29,6 +30,14 @@ class EvidenceRegistry:
         time_range: Optional[ArchiveTimeRange] = None,
     ) -> dict:
         messages, exhausted = [], False
+        if origin == "search":
+            selected = semantic_sources(
+                sources, self.max_messages - len(self.records),
+                self.character_limit - self.character_count,
+                self._message_key, self.ids_by_message,
+            )
+            exhausted = len(selected) < len(sources)
+            sources = selected
         for source in sources:
             payload = self._add_source(source, origin, time_range)
             if payload:
@@ -81,7 +90,7 @@ class EvidenceRegistry:
         if not visible_content:
             return None
         evidence_id = f"E{len(self.records) + 1}"
-        truncated = len(visible_content) < len(source.content)
+        truncated = source.content_truncated or len(visible_content) < len(source.content)
         stored_source = source.model_copy(update={
             "evidence_id": evidence_id, "evidence_origin": origin,
             "content": visible_content, "content_truncated": truncated,
