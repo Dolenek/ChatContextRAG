@@ -48,7 +48,8 @@ window.toolActivityView = (() => {
     if (activity.tool_name === "search_text_occurrences") {
       const action = activity.status === "running" ? "Hledám přímé výskyty" : "Přímé hledání";
       const patterns = (activity.patterns || []).join(", ") || "bez vzoru";
-      const mode = activity.match_mode || "whole_term";
+      const author = activity.author ? ` · autor ${activity.author}` : "";
+      const mode = (activity.match_mode || "whole_term") + author;
       const order = activity.sort === "newest" ? "od nejnovějších" : "od nejstarších";
       return `${action}: ${patterns} · ${mode} · ${order}${dateSuffix(activity)}${suffix}`;
     }

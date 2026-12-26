@@ -4,13 +4,14 @@ from typing import Callable, List, Literal, Optional, Sequence
 
 import psycopg
 
+from backend.czech_search import folded_expression
 from backend.archive_time import ArchiveTimeRange
 from backend.chat_models import ChatScope
 from backend.openai_gateway import ExternalIntegrationError
 from backend.vector_models import NormalizedMessage
 
 
-TextMatchMode = Literal["whole_term", "term_prefix", "token_phrase"]
+TextMatchMode = Literal["whole_term", "term_prefix", "token_phrase", "folded", "fuzzy"]
 TextOperator = Literal["all", "any"]
 TextSort = Literal["oldest", "newest"]
 
@@ -34,17 +35,23 @@ class PostgresArchiveTextSearch:
         time_range: Optional[ArchiveTimeRange] = None,
         excluded_message_ids: Sequence[str] = (),
         maximum_timestamp: Optional[datetime] = None,
+        author: Optional[str] = None,
     ) -> ArchiveTextSearchResult:
         self.ensure_schema()
         from_where, parameters = self._from_where(
             patterns, match_mode, operator, scope, time_range,
             excluded_message_ids, maximum_timestamp,
         )
+        if author:
+            from_where += " AND lower(m.author)=lower(%s)"
+            parameters = (*parameters, author)
         ordering_basis = "source_order" if scope else "timestamp"
         query = self._search_query(from_where, scope, sort)
         try:
             with self.connect() as connection:
                 connection.execute("SET LOCAL statement_timeout='10s'")
+                if match_mode == "fuzzy":
+                    connection.execute("SET LOCAL pg_trgm.word_similarity_threshold = 0.6")
                 rows = connection.execute(query, (*parameters, limit)).fetchall()
                 chronology_complete = self._chronology_complete(
                     connection, from_where, parameters, scope,
@@ -90,11 +97,12 @@ class PostgresArchiveTextSearch:
     def _content_condition(
         cls, pattern_count: int, match_mode: TextMatchMode, operator: TextOperator,
     ) -> str:
-        expression = cls._query_expression(match_mode)
         conjunction = " AND " if operator == "all" else " OR "
-        return "(" + conjunction.join(
-            f"c.search_vector @@ {expression}" for _ in range(pattern_count)
-        ) + ")"
+        if match_mode in ("fuzzy", "folded"):
+            predicate = folded_expression(match_mode)
+        else:
+            predicate = f"c.search_vector @@ {cls._query_expression(match_mode)}"
+        return "(" + conjunction.join([predicate] * pattern_count) + ")"
 
     @staticmethod
     def _query_expression(match_mode: TextMatchMode) -> str:

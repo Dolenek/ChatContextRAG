@@ -69,6 +69,7 @@ class ScopedArchiveTools:
             scope=self.scope, time_range=time_range,
             excluded_message_ids=tuple(self.excluded_message_ids),
             maximum_timestamp=self.maximum_timestamp,
+            **({"author": arguments.author} if arguments.author else {}),
         )
         sources = [
             source for message in result.messages

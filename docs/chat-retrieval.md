@@ -21,7 +21,10 @@ history turns and returns the answer. Chat history does not rewrite or retry the
 retrieval query in this mode.
 
 Full-text candidates expand only inside their source conversation, stop at a
-20-minute gap, and contain at most 12 messages. Vector and full-text ranks are
+20-minute gap, and contain the anchor and up to four messages on each side.
+One SQL statement expands the ranked text hits using ordered lateral probes
+before loading neighboring text. Fully redundant neighborhoods are dropped,
+and substantially overlapping ones are deferred. Vector and full-text ranks are
 combined with reciprocal-rank fusion and a small recency multiplier. If hybrid
 retrieval has no results, the legacy vector repository remains the fallback.
 
@@ -47,14 +50,18 @@ The internal read-only tools are:
   resolves them to original messages before returning evidence. Dates are
   nullable `YYYY-MM-DD` values. They are inclusive calendar dates in the
   workspace timezone and remain separate from the semantic query.
-- `search_text_occurrences(patterns, match_mode, operator, sort, limit,
+- `search_text_occurrences(patterns, match_mode, author, operator, sort, limit,
   date_from, date_to)`: searches canonical raw messages without depending on the
   active embedding index. One through eight patterns use whole tokens,
   token-prefix matching, or tokenized phrases; patterns are combined with `all`
   or `any`. Results are ordered oldest or newest and limited from 1 through 20.
   Prefix matching is case-insensitive and uses the existing `simple` PostgreSQL
   text-search index, so `deadlock` matches `deadlocku` and `deadlocky`. Diacritics
-  remain significant; the model may provide spelling variants with `any`.
+  remain significant for the token modes. Optional `author` restricts the display
+  name case-insensitively. `folded` matches literal substrings without Czech
+  accents and `fuzzy` uses pg_trgm word similarity at threshold 0.6 on folded
+  text. Fuzzy evidence cannot establish an exact first mention. See
+  [setup](setup.md#large-archive-search) for indexing.
 - `read_message_context(evidence_id, before_count, after_count)`: accepts only an
   evidence ID already issued in the loop and reads zero to ten messages on each
   side of its anchor. At least one neighbor is required. This read follows
@@ -97,8 +104,9 @@ The interval is enforced in PostgreSQL at every evidence boundary:
 - `read_message_context` inherits the anchor evidence's interval and cannot
   cross it, even though it ignores the ordinary 20-minute chunk boundary.
 
-Both candidate paths inspect at most 32 rows. A bounded interval is divided into
-at most eight temporal buckets. The best reciprocal-rank candidate from each
+Each candidate path returns at most 32 hits to fusion. With both dates set,
+eight equal UTC windows independently nominate up to 32 candidates each.
+After deduplication each populated window gets a slot before global cut-off. The best reciprocal-rank candidate from each
 non-empty bucket is selected first, then remaining positions are filled by the
 global score. The model still receives at most eight chunks and 48 unique
 messages. Time-aware chunk and canonical-message indexes support these filters;

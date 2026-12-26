@@ -11,10 +11,10 @@ so model behaviour and the truth of generated answers are outside this metric.
 ## Scale run
 
 Use an empty dedicated PostgreSQL 16 database with pgvector available and a
-database name ending in `_bench`. Set `POSTGRES_BENCH_DSN` privately. Run:
+database name ending in `_bench`. Install PostgreSQL contrib for pg_trgm. Set `POSTGRES_BENCH_DSN` privately. Run:
 
 ```sh
-python -m benchmarks.archive --initialize --sizes 100000 1000000 5000000
+python -m benchmarks.archive --initialize --index-fuzzy --sizes 100000 1000000 5000000
 ```
 
 Initialization creates the extension and a new `archive_benchmark` schema.
@@ -30,3 +30,10 @@ expansion in the absence of vector candidates with a fixed three-dimensional
 query. Query counts exclude pgvector adapter setup. The p50 and p95 are in
 milliseconds. Python peak allocations exclude PostgreSQL and native memory.
 Compare the same fixture size, host and repeat count. Scale runs are manual.
+
+Use `python -m benchmarks.chronology` with `POSTGRES_TEST_DSN` to measure
+the share of eight days represented by eight results when 40 high-scoring
+proposals on day one compete with seven lower-ranked updates. Run
+`python -m benchmarks.query_plans` against the generated benchmark database
+for read-only EXPLAIN ANALYZE with buffer counts. The typo cases explicitly
+request fuzzy mode. Author questions use their labelled author filter.
