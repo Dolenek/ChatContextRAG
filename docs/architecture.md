@@ -188,6 +188,9 @@ there is no reliable source identity with which to match the edit.
 `source_messages` stores every occurrence. Existing installations are migrated
 transactionally by renaming `discord_messages`; PostgreSQL keeps its foreign-key
 relationships intact. Existing Discord external IDs remain unchanged.
+Identity backfills only update missing fields with an available legacy value.
+The transaction records each completed backfill in `archive_schema_migrations`
+so subsequent starts skip scans and rewrites of existing messages and sessions.
 
 Every row has generic `source_type`, `conversation_id`, conversation label,
 optional container identity, and JSON source metadata. Legacy `channel_id`,
@@ -253,8 +256,12 @@ The chunker never combines different `(source_type, conversation_id)` values.
 It also separates messages after a 20-minute gap or before the rendered content
 would exceed 1,800 characters. Oversized content is split at semantic boundaries
 with a small overlap. Adjacent identical messages from the same author and
-conversation are rendered once with a repetition count while preserving all
-source message links.
+conversation are grouped into runs of at most 256 occurrences. Each run has a
+repetition count and retains every source ID and timestamp. The chunker renders
+each input line once and starts a new chunk before exceeding 512 source links.
+This bounds memory for long duplicate bursts at the cost of more embeddings for
+those bursts. The [pipeline benchmark](../benchmarks/index_pipeline.py) checks
+link order, output identity, Python memory use and repeat initialization.
 
 Embedding batches contain at most 64 chunks. New vectors and normalized source
 links are written into job-scoped staging tables. Existing searchable chunks
@@ -289,6 +296,20 @@ constraints do not exhaust the initial approximate candidate window.
 When a session includes an edited or overlapping message, the job snapshot also
 includes all messages from affected published chunks. The combined boundary is
 rebuilt and atomically replaces the old chunks.
+
+### Pipeline verification
+
+Run `python -m benchmarks.index_pipeline --messages 100000` from the repository
+root to measure chunk rendering, verify ordered links and record the Python
+allocation peak for a repeated-message burst. The benchmark reports a digest of
+the regular chunk IDs, allowing comparisons between revisions. The synthetic
+burst is measured separately because run limits intentionally change grouping.
+
+With `POSTGRES_TEST_DSN` pointing to an isolated local test database, add
+`--startup` to measure repeated raw repository initialization. The benchmark
+creates and removes a unique schema, seeds messages in one transaction, and
+compares their PostgreSQL row versions across restarts. This measures raw schema
+initialization only. It excludes process startup and background projections.
 
 ## Retrieval and sources
 

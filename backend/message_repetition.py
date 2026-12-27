@@ -6,6 +6,9 @@ from typing import Iterable, Iterator, List
 from backend.vector_models import NormalizedMessage
 
 
+MAX_REPETITIONS = 256
+
+
 def collapse_consecutive_duplicates(
     messages: List[NormalizedMessage],
 ) -> List[NormalizedMessage]:
@@ -20,7 +23,8 @@ def collapse_stream(
     previous = None
     related_messages = []
     for message in messages:
-        if current and _can_collapse(previous, message, max_gap):
+        if (current and len(related_messages) < MAX_REPETITIONS - 1
+                and _can_collapse(previous, message, max_gap)):
             related_messages.append(message)
             previous = message
             continue

@@ -6,6 +6,9 @@ from typing import Iterable, Iterator, List, Optional
 from backend.vector_models import ConversationChunk, NormalizedMessage
 
 
+MAX_CHUNK_SOURCES = 512
+
+
 class ConversationAwareChunker:
     def __init__(
         self, max_characters: int = 1800, max_gap_minutes: int = 20,
@@ -24,16 +27,28 @@ class ConversationAwareChunker:
         self, messages: Iterable[NormalizedMessage]
     ) -> Iterator[ConversationChunk]:
         current: List[NormalizedMessage] = []
+        rendered = []
+        characters = 0
+        source_count = 0
         for message in messages:
-            if current and self._must_split(current, message):
-                yield from self._build_chunks(current)
-                current = []
+            line = self._render_message(message)
+            links = 1 + len(message.related_external_ids)
+            if current and (
+                characters + 1 + len(line) > self.max_characters
+                or source_count + links > MAX_CHUNK_SOURCES
+                or self._must_split(current[-1], message)
+            ):
+                yield from self._build_chunks(current, rendered)
+                current, rendered = [], []
+                characters = source_count = 0
+            characters += len(line) + int(bool(current))
+            source_count += links
             current.append(message)
+            rendered.append(line)
         if current:
-            yield from self._build_chunks(current)
+            yield from self._build_chunks(current, rendered)
 
-    def _must_split(self, current: List[NormalizedMessage], message: NormalizedMessage) -> bool:
-        previous = current[-1]
+    def _must_split(self, previous: NormalizedMessage, message: NormalizedMessage) -> bool:
         if previous.source_type != message.source_type:
             return True
         if self._conversation_id(previous) != self._conversation_id(message):
@@ -45,24 +60,27 @@ class ConversationAwareChunker:
         previous_timestamp = self._latest_timestamp(previous)
         message_timestamp = self._earliest_timestamp(message)
         if previous_timestamp and message_timestamp:
-            if message_timestamp - previous_timestamp > self.max_gap:
-                return True
-        projected = len(self._render_messages(current + [message]))
-        return projected > self.max_characters
+            return message_timestamp - previous_timestamp > self.max_gap
+        return False
 
     @staticmethod
     def _latest_timestamp(message: NormalizedMessage) -> Optional[datetime]:
+        if not message.related_timestamps:
+            return message.timestamp
         timestamps = (message.timestamp,) + message.related_timestamps
         return max((timestamp for timestamp in timestamps if timestamp), default=None)
 
     @staticmethod
     def _earliest_timestamp(message: NormalizedMessage) -> Optional[datetime]:
+        if not message.related_timestamps:
+            return message.timestamp
         timestamps = (message.timestamp,) + message.related_timestamps
         return min((timestamp for timestamp in timestamps if timestamp), default=None)
 
-    def _build_chunks(self, messages: List[NormalizedMessage]) -> List[ConversationChunk]:
-        rendered = self._render_messages(messages)
-        parts = self._split_long_text(rendered)
+    def _build_chunks(
+        self, messages: List[NormalizedMessage], rendered: List[str],
+    ) -> List[ConversationChunk]:
+        parts = self._split_long_text("\n".join(rendered))
         return [self._build_chunk(messages, part, index) for index, part in enumerate(parts)]
 
     def _build_chunk(
@@ -107,9 +125,6 @@ class ConversationAwareChunker:
     @staticmethod
     def _conversation_id(message: NormalizedMessage) -> Optional[str]:
         return message.conversation_id or message.channel_id
-
-    def _render_messages(self, messages: List[NormalizedMessage]) -> str:
-        return "\n".join(self._render_message(message) for message in messages)
 
     @staticmethod
     def _render_message(message: NormalizedMessage) -> str:
