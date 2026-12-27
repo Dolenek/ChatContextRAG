@@ -130,6 +130,14 @@ any matching raw message lacks a timestamp. The model is instructed not to claim
 a definitive global first or last occurrence in that case. A returned message
 without a timestamp cannot support a calendar date.
 
+With the [optional timestamp index](archive-search-indexes.md) a global
+search checks the requested end of the calendar interval first. It orders up
+to 128 dated messages using the same tie breakers and applies all content,
+author and exclusion filters. If this fills the requested limit, those rows
+are the exact result. Otherwise the server evaluates the full match query,
+including any undated messages. It checks undated matches outside a full
+result page when determining chronology completeness.
+
 The workspace timezone is loaded once for each adaptive request. The prompt
 receives its IANA name, the current local time, and instructions to express a
 calendar constraint through the structured date arguments. New and migrated
