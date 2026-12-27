@@ -14,6 +14,7 @@
     <link rel="stylesheet" href="overview.css" /><link rel="stylesheet" href="settings-overlay.css" />
     <link rel="stylesheet" href="chat-history.css" /><link rel="stylesheet" href="context-detail.css" />
     <link rel="stylesheet" href="discord-bot-settings.css" />
+    <link rel="stylesheet" href="research.css" />
   </head>
   <body class="navigation-expanded" data-navigation-mode="expanded">
 
@@ -137,13 +138,15 @@
           <p id="chat-readonly-notice" class="chat-readonly-notice hidden" role="status"></p>
           <form id="chat-form" class="chat-form">
             <label class="sr-only" for="question-input">Otázka pro databázi</label>
-            <textarea id="question-input" rows="1" minlength="2" placeholder="Zeptejte se na svou historii chatu…" autocomplete="off" required></textarea>
+            <textarea id="question-input" rows="1" minlength="2" maxlength="2000" placeholder="Zeptejte se na svou historii chatu…" autocomplete="off" required></textarea>
             <button class="composer-send" type="submit" aria-label="Odeslat"><svg><use href="assets/icon-sprite.svg#icon-send" /></svg></button>
+            <button id="chat-stop" class="composer-send composer-stop hidden" type="button" aria-label="Zastavit hledání" title="Zastavit hledání"><span aria-hidden="true"></span></button>
             <footer class="composer-footer">
               <label class="retrieval-mode-label" for="retrieval-mode-select">
                 <span class="sr-only">Režim vyhledávání</span>
-                <select id="retrieval-mode-select" class="retrieval-mode-select">
+                <select id="retrieval-mode-select" class="retrieval-mode-select" aria-describedby="research-notice">
                   <option value="adaptive">Adaptive</option>
+                  <option value="deep">Hloubková analýza</option>
                   <option value="deterministic">Deterministic</option>
                 </select>
               </label>
@@ -156,6 +159,7 @@
                 </div>
               </div>
             </footer>
+            <p id="research-notice" class="research-notice hidden" role="status">Až 4 minuty · 6 volání modelu · 10 kroků v archivu. Vyšší spotřeba tokenů může zvýšit cenu.</p>
           </form>
         </section>
 
@@ -199,7 +203,7 @@
       </main>
 
       <aside id="context-panel" class="context-panel" aria-label="Použitý kontext">
-        <header class="context-header"><div><div class="context-title-row"><h2>Použitý kontext</h2><span id="context-count">0</span></div><p>Zprávy, které podporují tuto odpověď. <span aria-hidden="true">ⓘ</span></p><span id="context-update-status" class="sr-only" role="status" aria-live="polite"></span></div><button id="context-close" class="icon-button" type="button" aria-label="Skrýt kontext"><svg><use href="assets/icon-sprite.svg#icon-close" /></svg></button></header>
+        <header class="context-header"><div><div class="context-title-row"><h2>Použitý kontext</h2><span id="context-count">0</span></div><p>Zprávy zobrazené modelu a označené citace. <span aria-hidden="true">ⓘ</span></p><span id="context-update-status" class="sr-only" role="status" aria-live="polite"></span></div><button id="context-close" class="icon-button" type="button" aria-label="Skrýt kontext"><svg><use href="assets/icon-sprite.svg#icon-close" /></svg></button></header>
         <div class="context-scroll">
           <section id="context-section" class="context-section">
             <div id="context-empty" class="context-empty"><span>✦</span><p>Zdroje použité pro odpověď se zobrazí tady.</p></div>
@@ -339,6 +343,6 @@
     <script src="settings-mutation-ui.js"></script><script src="settings-provider-projection.js"></script><script src="settings-entity-actions.js"></script><script src="chat-model-settings-ui.js"></script><script src="workspace-timezone-ui.js"></script><script src="connection-settings-ui.js"></script><script src="discord-bot-history-ui.js"></script>
     <script src="discord-bot-subject-search.js"></script><script src="discord-bot-settings-ui.js"></script><script src="settings-ui.js"></script><script src="model-selector.js"></script><script src="discord-bot-ui.js"></script><script src="whatsapp-import-ui.js"></script>
     <script src="app.js"></script><script src="chat-history-ui.js"></script><script src="tool-activity-view.js"></script>
-    <script src="conversation-view.js"></script><script src="chat-controller.js"></script><script src="event-bindings.js"></script>
+    <script src="research-view.js"></script><script src="conversation-view.js"></script><script src="chat-controller.js"></script><script src="event-bindings.js"></script>
   </body>
 </html>

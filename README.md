@@ -27,7 +27,7 @@ Databázový přehled spojuje stav archivu, kvalitu indexace, časový rozsah, k
 
 Chat Context sjednocuje konverzace z Discordu a WhatsAppu do kanonického archivu, který zachovává identitu zdrojů, konverzací i autorů. Nad stejnými daty dokáže spravovat několik nezávislých embedding indexů a zpřístupnit archiv přes lokální Electron aplikaci, vzdáleného Electron klienta nebo zabezpečený web.
 
-Projekt odděluje sběr zpráv od indexování. Nové vektory připravuje ve staging tabulkách a publikuje je atomicky až po dokončení celé úlohy. Odpovědi kombinuje s dohledatelnými původními zprávami pomocí hybridního full-textového a vektorového vyhledávání, a to v deterministickém nebo serverem omezeném adaptivním režimu.
+Projekt odděluje sběr zpráv od indexování. Nové vektory připravuje ve staging tabulkách a publikuje je atomicky až po dokončení celé úlohy. Odpovědi kombinuje s dohledatelnými původními zprávami pomocí hybridního full-textového a vektorového vyhledávání, v deterministickém, adaptivním nebo hloubkovém režimu.
 
 ## Hlavní funkce
 
@@ -82,12 +82,15 @@ flowchart TD
     OriginalMessages --> Prompt["Evidence + nejvýše 8 předchozích tahů"]
     Prompt --> Answer["Odpověď modelu"]
 
-    Mode -->|Adaptivní| FirstTurn["1. tah modelu: povinný search_archive"]
-    FirstTurn --> ScopedSearch["Serverový hybrid search + volitelné datum"]
+    Mode -->|Hloubková analýza| Research["Vyhledání a ověření souvislostí"]
+    Research --> Timeline["Časová osa, výsledek, rozpory a úsudky"]
+    Timeline --> Answer
+    Mode -->|Adaptivní| FirstTurn["První dotaz do archivu"]
+    FirstTurn --> ScopedSearch["Textové či hybridní hledání ve zvoleném rozsahu"]
     ScopedSearch --> EvidenceRegistry["Evidence registry E1, E2, ..."]
     EvidenceRegistry --> SecondTurn{"2. tah modelu"}
     SecondTurn -->|Hotová odpověď| Answer
-    SecondTurn -->|Nejvýše 2 další akce| ExtraTools["search_archive / read_message_context"]
+    SecondTurn -->|Nejvýše 2 další akce| ExtraTools["Další hledání nebo okolí zprávy"]
     ExtraTools --> ExpandedEvidence["Rozšířená evidence ve stejném scope"]
     ExpandedEvidence --> FinalTurn["3. finální tah bez nástrojů"]
     FinalTurn --> Answer
@@ -96,7 +99,7 @@ flowchart TD
     GroundedResponse --> PersistedChat["Uložená session + bezpečný tool audit"]
 ```
 
-Deterministický režim provede jeden hybridní retrieval. Adaptivní režim dovolí modelu upřesnit archivní dotaz a načíst omezené okolí již nalezené zprávy, ale nemůže změnit zdrojový scope ani překročit serverové limity. Podrobný kontrakt popisuje dokument [Chat retrieval and archive tools](docs/chat-retrieval.md).
+Deterministický režim provede jeden hybridní retrieval. Adaptivní režim dovolí modelu upřesnit archivní dotaz a načíst omezené okolí již nalezené zprávy, ale nemůže změnit zdrojový scope ani překročit serverové limity. Hloubková analýza sestaví časovou osu a oddělí doložená zjištění od úsudků modelu. Kliknutím na citaci otevřete zprávu tak, jak ji viděl model. Režimy s nástroji umí hledat v textu i bez dostupného embedding indexu. Podrobný kontrakt popisuje dokument [Chat retrieval and archive tools](docs/chat-retrieval.md).
 
 ## Architektura
 

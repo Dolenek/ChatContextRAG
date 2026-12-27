@@ -14,7 +14,7 @@ window.contextDetailModal = (() => {
     if (isOpen()) render();
   }
 
-  function open() {
+  function open(evidenceId) {
     if (!sources.length || isOpen()) return;
     focusReturnTarget = document.activeElement;
     previousInert = appLayout.inert;
@@ -22,7 +22,17 @@ window.contextDetailModal = (() => {
     render();
     overlay.classList.remove("hidden");
     overlay.setAttribute("aria-hidden", "false");
-    dialog.focus();
+    const index = sources.findIndex((source) => source.evidence_id === evidenceId);
+    const target = list.children[index];
+    if (!target || !evidenceId) {
+      list.scrollTop = 0;
+      dialog.focus();
+      return;
+    }
+    target.classList.add("is-selected");
+    target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "nearest" });
   }
 
   function close() {
@@ -55,7 +65,9 @@ window.contextDetailModal = (() => {
     if (!focusable.length) return;
     const first = focusable[0];
     const last = focusable.at(-1);
-    if (event.shiftKey && document.activeElement === first) moveFocus(event, last);
+    if (document.activeElement === dialog || document.activeElement.classList.contains("is-selected")) {
+      moveFocus(event, event.shiftKey ? last : first);
+    } else if (event.shiftKey && document.activeElement === first) moveFocus(event, last);
     else if (!event.shiftKey && document.activeElement === last) moveFocus(event, first);
     else if (!dialog.contains(document.activeElement)) moveFocus(event, first);
   }

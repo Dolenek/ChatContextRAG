@@ -103,7 +103,8 @@ Install Caddy's local CA certificate on client devices, or replace `tls
 internal` with a publicly trusted certificate. An Nginx deployment must proxy
 the original `Host` header, set `X-Forwarded-Proto https`, disable response
 buffering for `/api/events` and `/api/chat/stream`, and terminate TLS at the
-proxy.
+proxy. Allow long chat responses on `/api/chat` and `/api/chat/stream`, for
+example with `proxy_read_timeout 260s` to cover the deep research budget.
 
 ### Backup and recovery
 

@@ -254,12 +254,13 @@ window.modelSelector = (() => {
       && providerAvailable(activeIndex.provider_id);
     const chatReady = Boolean(findModel(selection.providerId, selection.model))
       && providerAvailable(selection.providerId);
-    const toolsEnabled = window.retrievalModeSelector.getSelection().retrievalMode !== "deterministic";
+    const needsTools = window.retrievalModeSelector.getSelection().retrievalMode !== "deterministic";
+    const retrievalReady = needsTools ? selection.supportsArchiveTools : embeddingReady;
     const readOnly = window.chatController?.isReadOnly?.() || false;
     document.querySelector("#chat-form button[type='submit']").disabled =
-      readOnly || (!embeddingReady && !toolsEnabled) || !chatReady;
+      readOnly || !retrievalReady || !chatReady || Boolean(window.chatController?.isSubmitting?.());
     document.querySelector("#active-embedding-index").textContent = embeddingReady
-      ? `RAG: ${activeIndex.name}` : toolsEnabled ? "Pouze textové hledání" : "RAG index není připraven";
+      ? `RAG: ${activeIndex.name}` : needsTools && retrievalReady ? "Pouze textové hledání" : "RAG index není připraven";
   }
 
   function availableModels() {

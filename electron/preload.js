@@ -1,5 +1,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
+let streamingRequestId = null;
+
 function createRequestId() {
   return globalThis.crypto.randomUUID();
 }
@@ -12,7 +14,7 @@ function createChatRequest(question, history, scope, chatSelection, sessionId) {
     ...(chatSelection.reasoningEffort
       ? { reasoning_effort: chatSelection.reasoningEffort } : {}),
     retrieval_mode: chatSelection.retrievalMode || "deterministic",
-    ...(chatSelection.retrievalMode === "adaptive"
+    ...(["adaptive", "deep"].includes(chatSelection.retrievalMode)
       ? { evidence_character_limit: chatSelection.evidenceCharacterLimit } : {}),
     ...(sessionId ? { session_id: sessionId } : {}),
   };
@@ -20,13 +22,17 @@ function createChatRequest(question, history, scope, chatSelection, sessionId) {
 
 function askDatabaseStreaming(question, history, scope, selection, sessionId, onActivity) {
   const requestId = createRequestId();
+  streamingRequestId = requestId;
   const listener = (_event, progress) => {
     if (progress.requestId === requestId) onActivity(progress.record);
   };
   ipcRenderer.on("database:chat-progress", listener);
   const request = createChatRequest(question, history, scope, selection, sessionId);
   return ipcRenderer.invoke("database:ask-stream", { requestId, request })
-    .finally(() => ipcRenderer.removeListener("database:chat-progress", listener));
+    .finally(() => {
+      ipcRenderer.removeListener("database:chat-progress", listener);
+      if (streamingRequestId === requestId) streamingRequestId = null;
+    });
 }
 
 contextBridge.exposeInMainWorld("chatContext", {
@@ -67,6 +73,9 @@ contextBridge.exposeInMainWorld("chatContext", {
       question, history, scope, chatSelection, sessionId,
     )),
   askDatabaseStreaming: askDatabaseStreaming,
+  cancelChat: () => streamingRequestId
+    ? ipcRenderer.invoke("database:cancel-stream", streamingRequestId)
+    : Promise.resolve(false),
   getChatScopes: () => ipcRenderer.invoke("database:chat-scopes"),
   listChatSessions: (limit = 10) => ipcRenderer.invoke("chat-sessions:list", limit),
   getChatSession: (sessionId) => ipcRenderer.invoke("chat-sessions:get", sessionId),

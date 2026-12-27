@@ -19,20 +19,20 @@ window.conversationView = (() => {
     return entry;
   }
 
-  function appendAssistant(text, sources = [], toolActivity = []) {
+  function appendAssistant(text, sources = [], toolActivity = [], research = null) {
     removeEmptyState();
-    const entry = createAssistantEntry(text, sources, toolActivity);
+    const entry = createAssistantEntry(text, sources, toolActivity, research);
     conversation.append(entry);
     scrollToLatest();
     return entry;
   }
 
-  function createAssistantEntry(text, sources = [], toolActivity = []) {
+  function createAssistantEntry(text, sources = [], toolActivity = [], research = null) {
     const entry = document.createElement("article");
     const card = document.createElement("div");
     entry.className = "conversation-entry assistant";
     card.className = "assistant-card";
-    card.append(createBubble(text));
+    card.append(window.researchView.createAnswer(text, sources, research));
     if (toolActivity.length) card.append(window.toolActivityView.createSummary(toolActivity));
     if (sources.length) card.append(createSourceFooter(sources));
     entry.append(createAssistantAvatar(), card);
@@ -65,8 +65,8 @@ window.conversationView = (() => {
     return dots;
   }
 
-  function replaceThinking(entry, text, sources = [], toolActivity = []) {
-    const answerEntry = createAssistantEntry(text, sources, toolActivity);
+  function replaceThinking(entry, text, sources = [], toolActivity = [], research = null) {
+    const answerEntry = createAssistantEntry(text, sources, toolActivity, research);
     entry?.replaceWith(answerEntry);
     scrollToLatest();
     return answerEntry;
@@ -173,7 +173,7 @@ window.conversationView = (() => {
     messages.forEach((message) => {
       if (message.role === "user") appendUser(message.content, message.created_at, true);
       else appendAssistant(
-        message.content, message.sources || [], message.tool_activity || [],
+        message.content, message.sources || [], message.tool_activity || [], message.research,
       );
     });
   }

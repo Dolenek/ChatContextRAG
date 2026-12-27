@@ -7,7 +7,7 @@ adaptive mode for those models and deterministic mode for all other models.
 Old request payloads and migrated chat sessions remain deterministic.
 `deep` is an explicit opt-in for archive-tool-capable models in application chat.
 
-The application chat remains strictly archive-grounded in both modes. The
+The application chat remains strictly archive-grounded in all three modes. The
 Discord bot reuses the retrieval engine with a separate policy that can combine
 an immutable recent-room snapshot, room-scoped historical evidence, and the
 selected model's general knowledge. That policy does not change `POST /chat` and
@@ -23,6 +23,12 @@ limit is shared across rounds with cumulative allocations of 40%, 70%, 90% and
 100%. Each model request has at most 45 seconds. Web and desktop transports
 allow 250 seconds. Bot settings exclude deep mode.
 
+The Stop button aborts a live request through the web client or its originating
+Electron renderer. The web gateway propagates disconnects to the API. Cancellation
+is cooperative. An ongoing provider call can still consume tokens, and a turn
+already committed when the disconnect arrives can appear in history. The client
+ignores late responses after the user stops the stream or switches conversations.
+
 The model returns JSON items of kind `event`, `outcome`, `conflict` or
 `inference` with plain text and one to eight evidence IDs. The server checks
 the IDs, derives author and timestamp from the first source, and orders events
@@ -37,9 +43,8 @@ history. Startup adds a nullable JSONB column. Existing sessions keep their
 original mode. Back up the database before upgrading. An older client may not
 understand a deep session, so retain the updated server for those sessions.
 The stream emits `research_progress` records with a `progress` object containing
-the phase, round and remaining actions. Disconnect is cooperative. A provider
-call already dispatched can finish and incur cost. The worker checks cancellation
-before subsequent requests and while saving the turn.
+the phase, round and remaining actions. The worker checks cancellation before
+subsequent requests and before saving the turn.
 
 ## Deterministic retrieval
 
