@@ -30,11 +30,11 @@ class ReadModelRefreshWorker:
             if self._thread and self._thread.is_alive():
                 return
             self._stop_event.clear()
+            self._wake_event.clear()
             self._thread = threading.Thread(
                 target=self._run, name="read-model-refresh", daemon=True,
             )
             self._thread.start()
-        self.wake()
 
     def wake(self) -> None:
         self._wake_event.set()

@@ -32,11 +32,11 @@ class PostgresReadModelStore:
         self._wake_callback = callback
 
     def invalidate_all(self, connection, immediate: bool = False) -> None:
-        self._ensure_index_states(connection)
-        connection.execute(
-            self._invalidate_sql("TRUE"), self._invalidate_parameters(immediate),
-        )
-        self._wake_callback()
+        self._queue_all(connection, immediate)
+        # Ordinary writes cannot be claimed yet. The periodic worker poll
+        # observes the durable revision once the debounce window has elapsed.
+        if immediate:
+            self._wake_callback()
 
     def invalidate_index(
         self, connection, index_id: str, immediate: bool = False,
@@ -46,7 +46,8 @@ class PostgresReadModelStore:
             self._invalidate_sql("projection_key=%s"),
             (*self._invalidate_parameters(immediate), f"index:{index_id}"),
         )
-        self._wake_callback()
+        if immediate:
+            self._wake_callback()
 
     def ensure_index_state(self, connection, index_id: str) -> None:
         connection.execute(
@@ -64,7 +65,7 @@ class PostgresReadModelStore:
             if scope == "active":
                 self._invalidate_active(connection)
             elif scope == "all":
-                self.invalidate_all(connection, immediate=True)
+                self._queue_all(connection, immediate=True)
             else:
                 raise ValueError("Unsupported read-model refresh scope.")
         self._wake_callback()
@@ -91,6 +92,12 @@ class PostgresReadModelStore:
                 published_revision=requested_revision+1,status='ready',
                 requested_at=NOW(),next_attempt_at=NOW(),generated_at=NOW(),
                 lease_owner=NULL,lease_expires_at=NULL,last_error=NULL,failure_count=0""")
+
+    def _queue_all(self, connection, immediate: bool) -> None:
+        self._ensure_index_states(connection)
+        connection.execute(
+            self._invalidate_sql("TRUE"), self._invalidate_parameters(immediate),
+        )
 
     def _invalidate_active(self, connection) -> None:
         connection.execute(
