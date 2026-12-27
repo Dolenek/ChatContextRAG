@@ -17,6 +17,9 @@ TEST_INTERNAL_TOKEN = "backend-test-internal-token"
 
 
 class FakeIngestionService:
+    def ingest_batches(self, session_id, batches):
+        return sum(self.ingest(batch).imported_count for batch in batches)
+
     def ingest(self, request):
         return ImportResponse(
             imported_count=len(request.messages), chunk_count=1, messages=request.messages

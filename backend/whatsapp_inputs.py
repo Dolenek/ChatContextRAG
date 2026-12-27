@@ -11,9 +11,10 @@ class WhatsAppInputFactory:
     conversation_id: str
     conversation_label: str
 
-    def validate_order(self, messages) -> bool:
+    def validate_export(self, messages) -> tuple[int, bool]:
         """Preflight every row before creating a session, without retaining inputs."""
         previous = -1
+        number = 0
         ordered = True
         for number, message in enumerate(messages, 1):
             seconds = int(message.timestamp.timestamp())
@@ -25,7 +26,7 @@ class WhatsAppInputFactory:
                 raise ValueError(
                     f"WhatsApp zpráva č. {number} nesplňuje požadavky importu."
                 ) from error
-        return ordered
+        return number, ordered
 
     def generate(self, messages, ordered=False):
         duplicates = Counter()

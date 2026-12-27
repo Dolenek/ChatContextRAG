@@ -1,6 +1,6 @@
 import threading
 import uuid
-from typing import Callable, Dict, Iterator, List, Optional, Sequence
+from typing import Callable, Dict, Iterable, Iterator, List, Optional, Sequence
 
 import psycopg
 
@@ -93,15 +93,27 @@ class PostgresRawMessageRepository(RawRepositoryJobOperations):
     def store_messages(
         self, session_id: str, messages: Sequence[NormalizedMessage]
     ) -> tuple:
+        return self.store_batches(session_id, (messages,))
+
+    def store_batches(
+        self, session_id: str, batches: Iterable[Sequence[NormalizedMessage]],
+    ) -> tuple[int, int]:
+        """Share a connection, committing each batch before reading the next."""
         self.ensure_schema()
+        imported = new_contents = 0
+        invalidate = self.read_model_store.invalidate_all if self.read_model_store else None
         try:
             with self._connect() as connection:
-                result = self.message_writer.store_messages(connection, session_id, messages)
-                if self.read_model_store:
-                    self.read_model_store.invalidate_all(connection)
-                return result
+                for batch in batches:
+                    with connection.transaction():
+                        stored, unique = self.message_writer.store_messages(
+                            connection, session_id, batch, on_change=invalidate,
+                        )
+                    imported += stored
+                    new_contents += unique
         except psycopg.Error as error:
             raise ExternalIntegrationError("PostgreSQL raw message write failed.") from error
+        return imported, new_contents
 
     def load_session_messages(self, session_id: str) -> List[NormalizedMessage]:
         return list(self.iter_session_messages(session_id))
