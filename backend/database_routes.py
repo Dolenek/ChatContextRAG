@@ -74,7 +74,10 @@ def _register_chunk_routes(application: FastAPI, overview_service) -> None:
 
     @application.delete("/database", response_model=ClearDatabaseResponse)
     def clear_database(_request: ClearDatabaseRequest) -> ClearDatabaseResponse:
-        result = overview_service.clear_database()
+        result = (
+            overview_service.clear_database(delete_chat_history=True)
+            if _request.delete_chat_history else overview_service.clear_database()
+        )
         if isinstance(result, tuple):
             return ClearDatabaseResponse(
                 deleted_chunks=result[0], deleted_messages=result[1],

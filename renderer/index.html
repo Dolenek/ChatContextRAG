@@ -325,7 +325,9 @@
     </div>
 
     <div id="clear-database-dialog" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="clear-dialog-title">
-      <section class="danger-dialog"><div class="danger-icon">!</div><h2 id="clear-dialog-title">Vymazat celou databázi?</h2><p>Tato akce nevratně odstraní všechny chunky, vektory a metadata. Discord přihlášení zůstane zachované.</p><label for="clear-confirmation-input">Pro potvrzení napište <strong>VYMAZAT</strong></label><input id="clear-confirmation-input" type="text" autocomplete="off" placeholder="VYMAZAT" /><div class="dialog-actions"><button id="cancel-clear-button" class="secondary-button" type="button">Zrušit</button><button id="confirm-clear-button" class="danger-button" type="button" disabled>Trvale vymazat</button></div></section>
+      <section class="danger-dialog"><div class="danger-icon">!</div><h2 id="clear-dialog-title">Vymazat archiv?</h2><p>Tato akce nevratně odstraní archivované zprávy, vektory a úlohy. Uložené chaty včetně citovaných zpráv zůstanou zachované, pokud níže nezvolíte jejich smazání. Historie bota a přihlášení k Discordu zůstanou zachované.</p>
+        <label><input id="clear-chat-history" type="checkbox" /> Smazat také všechny uložené chaty a jejich zdroje</label>
+        <label for="clear-confirmation-input">Pro potvrzení napište <strong>VYMAZAT</strong></label><input id="clear-confirmation-input" type="text" autocomplete="off" placeholder="VYMAZAT" /><div class="dialog-actions"><button id="cancel-clear-button" class="secondary-button" type="button">Zrušit</button><button id="confirm-clear-button" class="danger-button" type="button" disabled>Trvale vymazat</button></div></section>
     </div>
     <div id="toast" class="toast hidden" role="status"></div>
 

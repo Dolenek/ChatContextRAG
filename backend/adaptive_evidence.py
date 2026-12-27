@@ -80,7 +80,12 @@ class EvidenceRegistry:
         if not visible_content:
             return None
         evidence_id = f"E{len(self.records) + 1}"
-        stored_source = source.model_copy(update={"evidence_origin": origin})
+        truncated = len(visible_content) < len(source.content)
+        stored_source = source.model_copy(update={
+            "evidence_id": evidence_id, "evidence_origin": origin,
+            "content": visible_content, "content_truncated": truncated,
+            "chunk": None if time_range or truncated else source.chunk,
+        })
         self.records.append(EvidenceRecord(evidence_id, stored_source, time_range))
         self.ids_by_message[key] = evidence_id
         self.character_count += len(visible_content)
@@ -105,6 +110,6 @@ class EvidenceRegistry:
             "author": source.author,
             "timestamp": source.timestamp.isoformat() if source.timestamp else None,
             "content": visible_content,
-            "content_truncated": len(visible_content) < len(source.content),
+            "content_truncated": source.content_truncated,
             "evidence_origin": source.evidence_origin,
         }

@@ -39,6 +39,7 @@ class ScopedArchiveTools:
         search_text_messages: Optional[Callable[..., ArchiveTextSearchResult]] = None,
     ) -> None:
         self.search_chunks = search_chunks
+        self.semantic_available = search_chunks is not None
         self.projector = projector
         self.context_reader = context_reader
         self.scope = scope
@@ -50,6 +51,8 @@ class ScopedArchiveTools:
         self, query: str, deadline: float,
         time_range: Optional[ArchiveTimeRange] = None,
     ) -> List[ChatSource]:
+        if not self.semantic_available:
+            raise ValueError("No semantic index is available.")
         chunk_result = self.search_chunks(query, deadline, time_range) if time_range else (
             self.search_chunks(query, deadline)
         )

@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StrictBool, field_validator
 
 from backend.database_models import (
     DatabaseBreakdowns, DatabaseChunkPage, DatabaseChunkView, DatabaseCount,
@@ -74,6 +74,7 @@ class HealthResponse(BaseModel):
 
 class ClearDatabaseRequest(BaseModel):
     confirmation: Literal["VYMAZAT"]
+    delete_chat_history: StrictBool = False
 
 
 class ClearDatabaseResponse(BaseModel):

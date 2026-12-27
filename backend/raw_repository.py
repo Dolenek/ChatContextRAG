@@ -147,6 +147,11 @@ class PostgresRawMessageRepository(RawRepositoryJobOperations):
     def upsert_sync_state(self, state: IntegrationSyncState) -> IntegrationSyncState:
         return self.sync_repository.upsert(state)
 
+    def clear_archive(self, delete_chat_history: bool) -> tuple:
+        return self.archive_resetter.delete_all(
+            include_legacy=True, delete_chat_history=delete_chat_history,
+        )
+
     def delete_all(self) -> tuple:
         return self.archive_resetter.delete_all()
 

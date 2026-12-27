@@ -134,7 +134,12 @@ class DatabaseOverviewService:
     ) -> DatabaseChunkPage:
         return self.repository.get_database_chunk_page(limit, cursor)
 
-    def clear_database(self) -> tuple:
+    def clear_database(self, delete_chat_history: bool = False) -> tuple:
+        reset = getattr(self.raw_repository, "clear_archive", None)
+        if reset:
+            return reset(delete_chat_history)
+        if delete_chat_history:
+            raise ValueError("This database does not support deleting chat history.")
         deleted_chunks = self.repository.delete_all()
         deleted_messages = 0
         if self.raw_repository:

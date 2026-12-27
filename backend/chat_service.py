@@ -1,5 +1,6 @@
 from typing import Callable, List, Optional
 
+from backend.chat_evidence import deterministic_answer
 from backend.adaptive_chat import AdaptiveChatOrchestrator
 from backend.archive_time import ArchiveTimeRange
 from backend.archive_tools import ArchiveContextReader, ScopedArchiveTools
@@ -13,7 +14,7 @@ from backend.chat_sessions import ChatSessionRepository
 from backend.chat_session_access import ChatSessionAccess
 from backend.embedding_indexes import PostgresEmbeddingIndexRepository
 from backend.hybrid_repository import PostgresHybridRepository
-from backend.openai_gateway import ChatProvider, EmbeddingProvider
+from backend.openai_gateway import ChatProvider, EmbeddingProvider, IntegrationConfigurationError
 from backend.provider_registry import ProviderRegistry
 from backend.repository import VectorRepository
 from backend.source_context import SourceContextProjector
@@ -77,21 +78,24 @@ class DatabaseChatService(ChatSessionAccess):
             )
         embedding = self.embedding_provider.embed_texts([request.question])[0]
         chunks = self._retrieve(request.question, embedding, request.scope)
-        answer = self.chat_provider.answer(
-            request.question, request.history, chunks, request.reasoning_effort,
-        )
-        return self._response(request, answer, chunks, provider_id, model, None)
+        return self._response(request, self.chat_provider, chunks, provider_id, model, None)
 
     def _answer_with_selected_models(
         self, request: ChatRequest, activity_callback=None,
     ) -> ChatResponse:
         active_index = self.index_repository.active()
-        if not active_index or active_index.status != "ready":
+        ready = active_index and active_index.status == "ready"
+        if not ready and request.retrieval_mode == "deterministic":
             raise ValueError("No ready embedding index is active.")
-        embedding_provider = self.provider_registry.create_embedding_provider(
-            active_index.provider_id, active_index.model,
-            active_index.requested_dimensions,
-        )
+        embedding_provider = None
+        if ready:
+            try:
+                embedding_provider = self.provider_registry.create_embedding_provider(
+                    active_index.provider_id, active_index.model, active_index.requested_dimensions,
+                )
+            except IntegrationConfigurationError:
+                if request.retrieval_mode == "deterministic":
+                    raise
         provider_id = request.chat_provider_id or self.default_chat_provider_id
         model = request.chat_model or self.default_chat_model
         if not model:
@@ -104,17 +108,13 @@ class DatabaseChatService(ChatSessionAccess):
             )
             return self._adaptive_response(
                 request, chat_provider, search, provider_id, model,
-                active_index.embedding_index_id,
+                active_index.embedding_index_id if embedding_provider else None,
                 activity_callback,
             )
         embedding = embedding_provider.embed_texts([request.question])[0]
         chunks = self._selected_chunks(request.question, embedding, request.scope, active_index)
-        answer = chat_provider.answer(
-            request.question, request.history, chunks, request.reasoning_effort,
-        )
         return self._response(
-            request, answer, chunks, provider_id, model,
-            active_index.embedding_index_id,
+            request, chat_provider, chunks, provider_id, model, active_index.embedding_index_id,
         )
 
     def _adaptive_response(
@@ -124,7 +124,8 @@ class DatabaseChatService(ChatSessionAccess):
         if not self.source_context_projector or not self.archive_context_reader:
             raise ValueError("Adaptive archive tools are not configured.")
         tools = ScopedArchiveTools(
-            search_chunks, self.source_context_projector,
+            search_chunks if embedding_index_id or not self.index_repository else None,
+            self.source_context_projector,
             self.archive_context_reader, request.scope,
             search_text_messages=self._text_search_callable(),
         )
@@ -147,10 +148,13 @@ class DatabaseChatService(ChatSessionAccess):
         return getattr(direct_callable, "search_text_occurrences", None)
 
     def _response(
-        self, request, answer, chunks, provider_id, model, embedding_index_id,
+        self, request, provider, chunks, provider_id, model, embedding_index_id,
     ) -> ChatResponse:
+        answer, sources = deterministic_answer(
+            provider, request, self._project_sources(chunks), chunks,
+        )
         return ChatResponse(
-            answer=answer, sources=self._project_sources(chunks),
+            answer=answer, sources=sources,
             chat_provider_id=provider_id, chat_model=model,
             reasoning_effort=request.reasoning_effort,
             embedding_index_id=embedding_index_id,

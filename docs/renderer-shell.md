@@ -49,8 +49,9 @@ and open control.
 
 The conversation view renders saved user turns as timestamped bubbles with a
 persisted confirmation and assistant turns as cards with a sparkle avatar. Each
-assistant card retains its own complete source array. Its **Answer supported by
-N messages** action restores that answer's grounding after the user has selected
+assistant card retains its own complete source array. The source button distinguishes
+cited evidence from all retrieved messages and identifies older unlabelled
+sources. It restores that answer's grounding after the user has selected
 or generated a newer answer.
 
 The composer uses an automatically growing textarea. Enter submits and

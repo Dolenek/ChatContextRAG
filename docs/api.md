@@ -72,8 +72,9 @@ The gateway exposes an explicit allowlist rather than every FastAPI route:
   opaque keyset cursor.
 - `GET /database/overview` retains the combined offset-paginated response for
   compatibility.
-- `DELETE /database` requires `VYMAZAT`, clears source data, and retains chat
-  history.
+- `DELETE /database` requires `confirmation: "VYMAZAT"`. The optional boolean
+  `delete_chat_history` defaults to false. True clears chats and their saved
+  evidence in the same transaction as the archive. Bot history remains separate.
 
 The projection tables, invalidation rules, metadata, bootstrap, and failure
 recovery are documented in [Persistent UI read model](ui-read-model.md).
