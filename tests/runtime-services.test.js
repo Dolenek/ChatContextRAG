@@ -37,6 +37,22 @@ test("backend client serializes JSON, preserves headers, and parses empty respon
   assert.equal(calls[4].options.headers["Content-Type"], "text/plain");
 });
 
+test("web and Electron allow long WhatsApp uploads and respect explicit limits", async (t) => {
+  const timers = [];
+  const originalSetTimeout = global.setTimeout;
+  t.mock.method(global, "setTimeout", (callback, timeout) => {
+    timers.push(timeout);
+    return originalSetTimeout(callback, timeout);
+  });
+  t.mock.method(global, "fetch", async () => ({ ok: true, text: async () => "{}" }));
+  const client = new BackendClient("https://server.example/api");
+  await client.multipart("/imports/whatsapp", new FormData());
+  await client.raw("POST", "/imports/whatsapp/preview", Buffer.from("preview"));
+  await client.multipart("/imports/whatsapp", new FormData(), { timeoutMs: 200 });
+  await client.post("/messages/import", {});
+  assert.deepEqual(timers, [295_000, 295_000, 200, DEFAULT_TIMEOUT_MS]);
+});
+
 test("backend client exposes readable response details and status codes", async (t) => {
   const originalFetch = global.fetch;
   t.after(() => { global.fetch = originalFetch; });

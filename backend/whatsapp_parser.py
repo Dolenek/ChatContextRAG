@@ -1,18 +1,19 @@
-import hashlib
 import io
 import re
 import zipfile
-from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
-from typing import List, Optional, Tuple
+from functools import lru_cache
+from typing import Callable, Iterator, List, Optional, Tuple
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from backend.models import SourceMessageInput, WhatsAppPreviewMessage
+from backend.models import SourceMessageInput
+from backend.whatsapp_inputs import WhatsAppInputFactory
 
 
 MAX_TEXT_BYTES = 50 * 1024 * 1024
 MAX_COMPRESSION_RATIO = 200
+LINE_END = re.compile(r"\r\n|[\r\n\v\f\x1c-\x1e\x85\u2028\u2029]")
 LINE_PATTERNS = (
     re.compile(
         r"^\[(?P<date>\d{1,2}[./-]\s*\d{1,2}[./-]\s*\d{2,4}),?\s+"
@@ -52,58 +53,50 @@ class ParsedWhatsAppExport:
     requires_date_order: bool
     text_entry: Optional[str]
 
-    def preview_samples(self) -> List[WhatsAppPreviewMessage]:
-        return [
-            WhatsAppPreviewMessage(
-                author=message.author, content=message.content,
-                timestamp=message.timestamp,
-            )
-            for message in self.messages[:5]
-        ]
+
+@dataclass(frozen=True)
+class WhatsAppExportStream:
+    messages: Callable[[], Iterator[ParsedWhatsAppMessage]]
+    detected_date_order: Optional[str]
+    requires_date_order: bool
+    text_entry: Optional[str]
 
 
 class WhatsAppExportParser:
+    def open_export(
+        self, payload: bytes, file_name: str, date_order: Optional[str] = None,
+        timezone_name: str = "UTC", text_entry: Optional[str] = None,
+    ) -> WhatsAppExportStream:
+        text, selected_entry = self._extract_text(payload, file_name, text_entry)
+        if "\x00" in text:
+            raise ValueError("WhatsApp export obsahuje neplatný nulový znak.")
+        text = text.replace("\u202f", " ").replace("\u200e", "")
+        detected, ambiguous = self._detect_date_order(self._group_records(text))
+        effective_order = date_order or detected or "DMY"
+        timezone = self._timezone(timezone_name)
+
+        def messages():
+            for record in self._group_records(text):
+                yield self._parse_record(record, effective_order, timezone)
+
+        return WhatsAppExportStream(messages, detected, ambiguous, selected_entry)
+
     def parse(
         self, payload: bytes, file_name: str, date_order: Optional[str] = None,
         timezone_name: str = "UTC", text_entry: Optional[str] = None,
     ) -> ParsedWhatsAppExport:
-        text, selected_entry = self._extract_text(payload, file_name, text_entry)
-        lines = text.replace("\u202f", " ").replace("\u200e", "").splitlines()
-        raw_records = self._group_records(lines)
-        if not raw_records:
-            raise ValueError("Soubor neobsahuje rozpoznatelný WhatsApp export.")
-        detected, ambiguous = self._detect_date_order(raw_records)
-        effective_order = date_order or detected or "DMY"
-        timezone = self._timezone(timezone_name)
-        messages = [
-            self._parse_record(record, effective_order, timezone)
-            for record in raw_records
-        ]
-        return ParsedWhatsAppExport(messages, detected, ambiguous, selected_entry)
+        stream = self.open_export(payload, file_name, date_order, timezone_name, text_entry)
+        return ParsedWhatsAppExport(
+            list(stream.messages()), stream.detected_date_order,
+            stream.requires_date_order, stream.text_entry,
+        )
 
     def to_inputs(
         self, parsed: ParsedWhatsAppExport, conversation_id: str,
         conversation_label: str,
     ) -> List[SourceMessageInput]:
-        duplicate_ordinals = Counter()
-        inputs = []
-        for index, message in enumerate(parsed.messages):
-            identity = (message.raw_timestamp, message.author, message.content)
-            ordinal = duplicate_ordinals[identity]
-            duplicate_ordinals[identity] += 1
-            digest = hashlib.sha256(
-                "\x1f".join((*identity, str(ordinal), conversation_id)).encode("utf-8")
-            ).hexdigest()
-            inputs.append(SourceMessageInput(
-                external_id=f"waexp:{digest}", author=message.author,
-                content=message.content, timestamp=message.timestamp,
-                channel=conversation_label, source_type="whatsapp",
-                conversation_id=conversation_id, conversation_label=conversation_label,
-                message_order=int(message.timestamp.timestamp() * 1_000_000) * 1000
-                + index % 1000,
-                source_metadata={"import_kind": "whatsapp_export"},
-            ))
-        return inputs
+        factory = WhatsAppInputFactory(conversation_id, conversation_label)
+        return list(factory.generate(parsed.messages))
 
     @staticmethod
     def _extract_text(
@@ -150,33 +143,42 @@ class WhatsAppExportParser:
             raise ValueError("WhatsApp export musí být v UTF-8.") from error
 
     @staticmethod
-    def _group_records(lines: List[str]) -> List[Tuple[str, str, str]]:
-        records = []
-        current = None
-        for line in lines:
-            match = next((pattern.match(line) for pattern in LINE_PATTERNS if pattern.match(line)), None)
-            if match:
-                if current:
-                    records.append(tuple(current))
-                current = [match.group("date"), match.group("time"), match.group("body")]
-            elif current:
-                current[2] += f"\n{line}"
-        if current:
-            records.append(tuple(current))
-        return records
+    def _lines(text: str) -> Iterator[str]:
+        start = 0
+        for line_end in LINE_END.finditer(text):
+            yield text[start:line_end.start()]
+            start = line_end.end()
+        if start < len(text):
+            yield text[start:]
 
     @staticmethod
-    def _detect_date_order(records: List[Tuple[str, str, str]]) -> Tuple[Optional[str], bool]:
-        first_values = []
-        second_values = []
+    def _group_records(text: str) -> Iterator[Tuple[str, str, str]]:
+        header = None
+        body = []
+        for line in WhatsAppExportParser._lines(text):
+            match = LINE_PATTERNS[0].match(line) or LINE_PATTERNS[1].match(line)
+            if match:
+                if header:
+                    yield (*header, "\n".join(body))
+                header = match.group("date"), match.group("time")
+                body = [match.group("body")]
+            elif header:
+                body.append(line)
+        if header:
+            yield (*header, "\n".join(body))
+
+    @staticmethod
+    def _detect_date_order(records) -> Tuple[Optional[str], bool]:
+        found = False
         for date_token, _time, _body in records:
+            found = True
             first, second, *_ = re.split(r"[./-]", date_token)
-            first_values.append(int(first))
-            second_values.append(int(second))
-        if any(value > 12 for value in first_values):
-            return "DMY", False
-        if any(value > 12 for value in second_values):
-            return "MDY", False
+            if int(first) > 12:
+                return "DMY", False
+            if int(second) > 12:
+                return "MDY", False
+        if not found:
+            raise ValueError("Soubor neobsahuje rozpoznatelný WhatsApp export.")
         return None, True
 
     @staticmethod
@@ -199,6 +201,7 @@ class WhatsAppExportParser:
         )
 
     @staticmethod
+    @lru_cache(maxsize=256)
     def _parse_timestamp(
         date_token: str, time_token: str, date_order: str, timezone: ZoneInfo,
     ) -> datetime:
@@ -209,7 +212,8 @@ class WhatsAppExportParser:
         year = year + 2000 if year < 100 else year
         normalized_time = re.sub(r"\s+", " ", time_token.strip()).upper()
         has_seconds = normalized_time.count(":") == 2
-        if normalized_time.endswith((" AM", " PM")):
+        if normalized_time.endswith(("AM", "PM")):
+            normalized_time = normalized_time[:-2].rstrip() + " " + normalized_time[-2:]
             time_format = "%I:%M:%S %p" if has_seconds else "%I:%M %p"
         else:
             time_format = "%H:%M:%S" if has_seconds else "%H:%M"

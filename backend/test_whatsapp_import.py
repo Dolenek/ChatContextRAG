@@ -66,3 +66,28 @@ def test_zip_with_multiple_text_entries_requires_selection() -> None:
 def test_unknown_format_is_rejected_before_import() -> None:
     with pytest.raises(ValueError, match="rozpoznatelný"):
         WhatsAppExportParser().parse(b"not a WhatsApp export", "chat.txt")
+
+
+def test_source_order_never_wraps_at_a_thousand_messages() -> None:
+    parser = WhatsAppExportParser()
+    payload = (b"13/7/26 09:14 - Bob: Hello\n" * 998
+               + b"13/7/26 09:15 - Ada: navrh\n13/7/26 09:15 - Bob: zmena\n"
+                 b"13/7/26 09:15 - Ada: potvrzeni\n")
+    messages = parser.to_inputs(parser.parse(payload, "chat.txt"), "test", "Test")
+    orders = [message.message_order for message in messages]
+    assert orders == sorted(set(orders))
+    assert messages[-1].external_id == (
+        "waexp:a00425ab5af1d220cb906ad2c55916d16f3b40824f5cad16329433927cbfa7b4"
+    )
+    partial = parser.to_inputs(parser.parse(payload.split(b"Hello\n")[-1], "chat.txt"),
+                               "test", "Test")
+    assert partial == messages[-3:]
+
+
+def test_more_than_one_thousand_identical_messages_keep_unique_order() -> None:
+    parser = WhatsAppExportParser()
+    parsed = parser.parse(b"13/7/26 09:14 - Bob: Hello\n" * 1002, "chat.txt")
+    messages = parser.to_inputs(parsed, "test", "Test")
+    assert len({message.external_id for message in messages}) == len(messages)
+    assert len({message.message_order for message in messages}) == len(messages)
+    assert messages[-1].message_order - messages[0].message_order == 1001

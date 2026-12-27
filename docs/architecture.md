@@ -89,8 +89,8 @@ idempotent. A browser admin session cannot call migration routes, internal
 export routes are never proxied, and neither PostgreSQL service is exposed to
 the other host.
 
-All shared backend-client requests have a 30-second deadline and compose that
-deadline with an optional caller `AbortSignal`. Timeout errors retain the method
+The shared backend client defaults to a 30-second deadline and composes it
+with an optional caller `AbortSignal`. Timeout errors retain the method
 and concrete endpoint. Migration operations use at most three total attempts
 with progressive backoff. The cursor and transferred count advance only after
 `accepted_count` confirms the entire batch, so a lost response retries the same
@@ -182,6 +182,21 @@ a deterministic `waexp:` ID from the selected conversation, raw timestamp,
 author, normalized content, and identical-message ordinal. Re-importing the same
 export is idempotent. An edited export entry can appear as a new message because
 there is no reliable source identity with which to match the edit.
+
+Preview and import run in worker threads. Preview retains counts and five
+samples. Import validates the decoded export before creating a session, then
+replays it in batches of at most 400. An ordered export needs duplicate counters
+only for the current second. Unsorted exports retain counters for earlier times
+so non-contiguous duplicates still have distinct IDs. Source order uses UTC
+seconds times one billion plus the within-second position. The connector
+supplies this position explicitly, including zero. A changed order or timezone
+updates existing rows and makes them eligible for reindexing. Identical retries
+preserve their update timestamps.
+
+Run `python -m benchmarks.whatsapp --messages 100000` to check the order and
+ID digest of a synthetic Czech export. It times the coordinator with a counting
+sink and measures peak Python allocations in a separate pass. Payload generation,
+database writes, network transfers and embedding generation are excluded.
 
 ## Raw storage and migration
 

@@ -1,6 +1,7 @@
 from typing import Optional
 
 from fastapi import FastAPI, File, Form, Query, UploadFile
+from fastapi.concurrency import run_in_threadpool
 
 from backend.models import (
     FinishIngestionRequest, HealthResponse, ImportRequest, ImportResponse,
@@ -69,7 +70,8 @@ def _register_whatsapp_routes(application: FastAPI, whatsapp_importer) -> None:
         text_entry: Optional[str] = Form(default=None),
     ) -> WhatsAppImportPreview:
         payload = await _read_import_file(export_file)
-        return whatsapp_importer.preview(
+        return await run_in_threadpool(
+            whatsapp_importer.preview,
             payload, export_file.filename or "export.txt", date_order,
             timezone_name, text_entry,
         )
@@ -84,7 +86,8 @@ def _register_whatsapp_routes(application: FastAPI, whatsapp_importer) -> None:
         text_entry: Optional[str] = Form(default=None),
     ) -> WhatsAppImportResponse:
         payload = await _read_import_file(export_file)
-        return whatsapp_importer.import_export(
+        return await run_in_threadpool(
+            whatsapp_importer.import_export,
             payload, export_file.filename or "export.txt", conversation_id,
             conversation_label, date_order, timezone_name, text_entry,
         )

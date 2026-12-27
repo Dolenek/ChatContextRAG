@@ -39,7 +39,8 @@ class RawMessageWriter:
 
     def _upsert_messages(self, connection, messages) -> None:
         rows = [(
-            message.external_id, message.message_order or self.message_order(message.external_id),
+            message.external_id, message.message_order if message.message_order is not None
+            else self.message_order(message.external_id),
             message.author,
             message.timestamp, message.channel, message.channel_id, message.guild_id,
             message.source_type, message.conversation_id or message.channel_id,
@@ -47,6 +48,7 @@ class RawMessageWriter:
             message.container_id or message.guild_id, message.container_label,
             Jsonb(message.source_metadata),
             self.content_hash(message.content),
+            message.message_order is not None, message.message_order is not None,
         ) for message in messages]
         with connection.cursor() as cursor:
             cursor.executemany(self._message_upsert_sql(), rows)
@@ -59,6 +61,8 @@ class RawMessageWriter:
            container_label,source_metadata,content_hash)
           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
           ON CONFLICT(external_id) DO UPDATE SET author=EXCLUDED.author,
+            message_order=CASE WHEN %s THEN EXCLUDED.message_order
+                               ELSE source_messages.message_order END,
             sent_at=EXCLUDED.sent_at,channel=EXCLUDED.channel,
             channel_id=EXCLUDED.channel_id,guild_id=EXCLUDED.guild_id,
             source_type=EXCLUDED.source_type,conversation_id=EXCLUDED.conversation_id,
@@ -75,7 +79,8 @@ class RawMessageWriter:
             (EXCLUDED.author,EXCLUDED.sent_at,EXCLUDED.channel,EXCLUDED.channel_id,
              EXCLUDED.guild_id,EXCLUDED.source_type,EXCLUDED.conversation_id,
              EXCLUDED.conversation_label,EXCLUDED.container_id,
-             EXCLUDED.container_label,EXCLUDED.source_metadata,EXCLUDED.content_hash)"""
+             EXCLUDED.container_label,EXCLUDED.source_metadata,EXCLUDED.content_hash)
+          OR (%s AND source_messages.message_order IS DISTINCT FROM EXCLUDED.message_order)"""
 
     @staticmethod
     def _link_session_messages(connection, session_id, messages) -> int:
