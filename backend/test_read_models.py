@@ -99,7 +99,7 @@ def test_metadata_distinguishes_bootstrap_stale_running_and_failed() -> None:
     assert not bootstrap.ready and bootstrap.refreshing
 
 
-def test_import_invalidation_queues_archive_and_every_index_with_one_wake() -> None:
+def test_import_invalidation_queues_archive_and_every_index_without_early_wake() -> None:
     connection = RecordingConnection()
     store = PostgresReadModelStore("unused")
     wake_calls = []
@@ -112,7 +112,27 @@ def test_import_invalidation_queues_archive_and_every_index_with_one_wake() -> N
     assert "requested_revision=requested_revision+1" in combined
     assert "WHERE TRUE" in combined
     assert connection.queries[-1][1] == (0,)
-    assert wake_calls == [True]
+    assert not wake_calls
+
+
+def test_explicit_refresh_wakes_once_after_commit(monkeypatch) -> None:
+    commits = []
+
+    class CommitRecorder(RecordingConnection):
+        def __exit__(self, *errors):
+            commits.append(self.queries[-1][1])
+            return super().__exit__(*errors)
+
+    store = PostgresReadModelStore("unused")
+    monkeypatch.setattr(store, "ensure_schema", lambda: None)
+    monkeypatch.setattr("psycopg.connect", lambda _: CommitRecorder())
+    wake_calls = []
+    store.set_wake_callback(lambda: wake_calls.append(len(commits)))
+    for scope in ("all", "active"):
+        store.request_refresh(scope)
+
+    assert [parameters[0] for parameters in commits] == [5, 5]
+    assert wake_calls == [1, 2]
 
 
 def test_index_invalidation_is_scoped_and_can_bypass_debounce() -> None:

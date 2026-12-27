@@ -54,9 +54,16 @@ the background.
 
 Ordinary writes set `requested_at` to the current time. Repeated writes keep
 moving that timestamp, and work becomes claimable five seconds after the last
-write. An explicit refresh bypasses this debounce. The five-second target is a
-start time, not a promise that a production-sized scan finishes in five
-seconds.
+write. The worker polls once per second by default. Ordinary batch writes
+record the new revision without waking the worker before it can claim that
+revision. An explicit refresh bypasses the debounce and wakes the worker.
+A large aggregation can take longer than the debounce interval to complete.
+
+Run `python -m benchmarks.refresh_load --messages 20000 --runs 3` with
+`POSTGRES_TEST_DSN` pointing to an isolated test database to measure worker
+connections and import duration. Each trial starts a real summary worker
+against a fresh schema and imports a synthetic WhatsApp export. The benchmark
+checks the raw counts and published revisions separately after the timed import.
 
 Each API process has a worker thread, but a PostgreSQL advisory lock permits
 only one aggregate calculation across all API instances. A claimed projection
