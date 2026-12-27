@@ -57,7 +57,7 @@ class ApiRouter {
     try {
       await this.backend.streamNdjson("/chat/stream", body, (record) => {
         if (!response.destroyed) writeNdjson(response, record);
-      }, { timeoutMs: 130_000, signal: cancellation.signal });
+      }, { timeoutMs: body?.retrieval_mode === "deep" ? 250_000 : 130_000, signal: cancellation.signal });
     } catch (error) {
       if (!cancellation.signal.aborted && !response.destroyed) {
         writeNdjson(response, streamTransportError(error));
@@ -86,8 +86,9 @@ class ApiRouter {
     const path = `${route}${url.search}`;
     const body = ["POST", "PUT", "PATCH", "DELETE"].includes(request.method)
       ? await readJson(request) : undefined;
-    const options = route === "/chat" && body?.retrieval_mode === "adaptive"
-      ? { timeoutMs: 130_000 } : {};
+    const mode = route === "/chat" ? body?.retrieval_mode : null;
+    const options = mode === "deep" ? { timeoutMs: 250_000 }
+      : mode === "adaptive" ? { timeoutMs: 130_000 } : {};
     const result = await this.backend.request(request.method, path, body, {}, options);
     this.monitorResult(request.method, route, result);
     return this.json(response, result);

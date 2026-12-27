@@ -1,16 +1,45 @@
 # Chat retrieval and archive tools
 
-`POST /chat` supports two retrieval modes. `deterministic` preserves the original
+`POST /chat` supports three retrieval modes. `deterministic` preserves the original
 single-pass RAG behavior and remains the API default. `adaptive` is available to
 models whose saved configuration enables archive tools. New composer chats use
 adaptive mode for those models and deterministic mode for all other models.
 Old request payloads and migrated chat sessions remain deterministic.
+`deep` is an explicit opt-in for archive-tool-capable models in application chat.
 
 The application chat remains strictly archive-grounded in both modes. The
 Discord bot reuses the retrieval engine with a separate policy that can combine
 an immutable recent-room snapshot, room-scoped historical evidence, and the
 selected model's general knowledge. That policy does not change `POST /chat` and
 is documented in [Discord bot](discord-bot.md).
+
+## Deep event reconstruction
+
+Deep mode uses the same server scope, timezone, evidence IDs and tool schemas.
+It starts with one search and requests a follow-up check. Up to four search
+rounds, a final synthesis and one optional repair fit within six model calls,
+ten executed tools, 240 seconds and 96 distinct messages. The evidence character
+limit is shared across rounds with cumulative allocations of 40%, 70%, 90% and
+100%. Each model request has at most 45 seconds. Web and desktop transports
+allow 250 seconds. Bot settings exclude deep mode.
+
+The model returns JSON items of kind `event`, `outcome`, `conflict` or
+`inference` with plain text and one to eight evidence IDs. The server checks
+the IDs, derives author and timestamp from the first source, and orders events
+by that timestamp with undated events last. Source time is the message time.
+Claims without valid references are retried once when possible, then omitted.
+Missing evidence, invalid items and unresolved gaps produce an incomplete
+report. Reference checks cannot prove the truth of a claim.
+
+The response and saved assistant message include optional `research` with
+`items`, `language` and `incomplete`. Plain `answer` remains available for
+history. Startup adds a nullable JSONB column. Existing sessions keep their
+original mode. Back up the database before upgrading. An older client may not
+understand a deep session, so retain the updated server for those sessions.
+The stream emits `research_progress` records with a `progress` object containing
+the phase, round and remaining actions. Disconnect is cooperative. A provider
+call already dispatched can finish and incur cost. The worker checks cancellation
+before subsequent requests and while saving the turn.
 
 ## Deterministic retrieval
 
@@ -153,17 +182,17 @@ the `tool` role. Both preserve reasoning effort and the full tool-call state.
 Built-in OpenAI tools use strict schemas. Custom OpenAI-compatible profiles use
 non-strict schemas and the same server-side argument validation.
 
-Every adaptive model request disables SDK retries. The complete loop has a
+Every adaptive or deep model request disables SDK retries. The ordinary adaptive loop has a
 120-second deadline, each provider request is capped by the remaining deadline
 and 45 seconds, and each retrieval database operation has a 10-second statement
-timeout. Electron and the web gateway allow 130 seconds only for adaptive chat
+timeout. Electron and the web gateway allow 130 seconds for ordinary adaptive chat
 requests; other backend requests retain their ordinary timeout.
 
 ## API and persistence
 
-`ChatRequest` adds `retrieval_mode` (`deterministic` or `adaptive`) and optional
+`ChatRequest` adds `retrieval_mode` (`deterministic`, `adaptive` or `deep`) and optional
 `evidence_character_limit`. Omitting both preserves the old deterministic
-contract. An adaptive request without a limit resolves to 24,000.
+contract. An adaptive or deep request without a limit resolves to 24,000.
 
 `ChatResponse` and `ChatSessionDetail` expose the effective mode and fixed
 evidence limit. `ChatSource.evidence_origin` defaults to `search`, which keeps

@@ -4,6 +4,7 @@ from typing import Callable, List, Optional, Protocol
 import psycopg
 from psycopg.types.json import Jsonb
 
+from backend.chat_cancellation import check_cancelled
 from backend.models import (
     ChatRequest, ChatResponse, ChatScope, ChatSessionDetail, ChatSessionMessage,
     ChatSessionSummary, ChatSource, ChatToolActivity,
@@ -63,7 +64,7 @@ class PostgresChatSessionRepository:
                 if not session:
                     raise ChatSessionNotFoundError("Chat session was not found.")
                 messages = connection.execute(
-                    """SELECT role,content,sources,created_at,tool_activity
+                    """SELECT role,content,sources,created_at,tool_activity,research
                        FROM chat_session_messages
                        WHERE session_id=%s ORDER BY position""", (session_id,),
                 ).fetchall()
@@ -81,11 +82,13 @@ class PostgresChatSessionRepository:
                     """SELECT COALESCE(MAX(position),-1)+1 FROM chat_session_messages
                        WHERE session_id=%s""", (session_id,),
                 ).fetchone()[0]
+                check_cancelled()
                 self._insert_messages(connection, session_id, next_position, request, response)
                 row = connection.execute(
                     """UPDATE chat_sessions SET updated_at=NOW() WHERE id=%s
                        RETURNING id,title,created_at,updated_at""", (session_id,),
                 ).fetchone()
+                check_cancelled()
         except psycopg.Error as error:
             self._raise_storage_error(error)
         return self._summary(row)
@@ -176,16 +179,17 @@ class PostgresChatSessionRepository:
         serialized_activity = [
             activity.model_dump(mode="json") for activity in response.tool_activity
         ]
+        report = Jsonb(response.research.model_dump(mode="json")) if response.research else None
         message_rows = [
-            (session_id, position, "user", request.question, Jsonb([]), Jsonb([])),
+            (session_id, position, "user", request.question, Jsonb([]), Jsonb([]), None),
             (session_id, position + 1, "assistant", response.answer,
-             Jsonb(serialized_sources), Jsonb(serialized_activity)),
+             Jsonb(serialized_sources), Jsonb(serialized_activity), report),
         ]
         with connection.cursor() as cursor:
             cursor.executemany(
                 """INSERT INTO chat_session_messages
-                   (session_id,position,role,content,sources,tool_activity)
-                   VALUES (%s,%s,%s,%s,%s,%s)""",
+                   (session_id,position,role,content,sources,tool_activity,research)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s)""",
                 message_rows,
             )
 

@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, model_validator
 ReasoningEffort = Literal[
     "none", "minimal", "low", "medium", "high", "xhigh", "max",
 ]
-RetrievalMode = Literal["deterministic", "adaptive"]
+RetrievalMode = Literal["deterministic", "adaptive", "deep"]
 ToolName = Literal[
     "search_archive", "search_text_occurrences", "read_message_context", "unknown",
 ]
@@ -62,7 +62,7 @@ class ChatRequest(BaseModel):
 
     @model_validator(mode="after")
     def normalize_evidence_limit(self):
-        if self.retrieval_mode == "adaptive" and self.evidence_character_limit is None:
+        if self.retrieval_mode in ("adaptive", "deep") and self.evidence_character_limit is None:
             self.evidence_character_limit = DEFAULT_EVIDENCE_CHARACTER_LIMIT
         if self.retrieval_mode == "deterministic":
             self.evidence_character_limit = None
@@ -127,6 +127,26 @@ class ChatToolActivity(BaseModel):
     duration_ms: Optional[int] = Field(default=None, ge=0)
 
 
+class ResearchProgress(BaseModel):
+    phase: Literal["search", "cross_check", "synthesis", "validation", "repair"]
+    round: int = Field(ge=1, le=6)
+    remaining_actions: int = Field(ge=0, le=10)
+
+
+class ResearchItem(BaseModel):
+    kind: Literal["event", "outcome", "conflict", "inference"]
+    text: str = Field(min_length=1, max_length=600)
+    evidence_ids: List[str] = Field(min_length=1, max_length=8)
+    timestamp: Optional[datetime] = None
+    author: Optional[str] = None
+
+
+class ResearchReport(BaseModel):
+    items: List[ResearchItem] = Field(default_factory=list, max_length=32)
+    incomplete: bool = False
+    language: Literal["cs", "en"] = "cs"
+
+
 class ChatResponse(BaseModel):
     answer: str
     sources: List[ChatSource]
@@ -138,6 +158,7 @@ class ChatResponse(BaseModel):
     chat_session_title: Optional[str] = None
     retrieval_mode: RetrievalMode = "deterministic"
     evidence_character_limit: Optional[int] = None
+    research: Optional[ResearchReport] = None
     tool_activity: List[ChatToolActivity] = Field(default_factory=list)
 
 
@@ -153,6 +174,7 @@ class ChatSessionMessage(BaseModel):
     content: str
     sources: List[ChatSource] = Field(default_factory=list)
     created_at: Optional[datetime] = None
+    research: Optional[ResearchReport] = None
     tool_activity: List[ChatToolActivity] = Field(default_factory=list)
 
 

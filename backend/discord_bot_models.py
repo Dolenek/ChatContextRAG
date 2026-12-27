@@ -5,10 +5,11 @@ from pydantic import BaseModel, Field, model_validator
 
 from backend.chat_models import (
     DEFAULT_EVIDENCE_CHARACTER_LIMIT, MAX_EVIDENCE_CHARACTER_LIMIT,
-    MIN_EVIDENCE_CHARACTER_LIMIT, ReasoningEffort, RetrievalMode,
+    MIN_EVIDENCE_CHARACTER_LIMIT, ReasoningEffort,
 )
 
 
+BotRetrievalMode = Literal["deterministic", "adaptive"]
 DiscordCapability = Literal["sync", "ask"]
 DiscordSubjectType = Literal["role", "user"]
 DiscordAnswerStatus = Literal[
@@ -21,7 +22,7 @@ class DiscordBotModelSettings(BaseModel):
     chat_provider_id: Optional[str] = Field(default=None, max_length=100)
     chat_model: Optional[str] = Field(default=None, max_length=200)
     reasoning_effort: Optional[ReasoningEffort] = None
-    retrieval_mode: RetrievalMode = "deterministic"
+    retrieval_mode: BotRetrievalMode = "deterministic"
     evidence_character_limit: Optional[int] = Field(
         default=None, ge=MIN_EVIDENCE_CHARACTER_LIMIT,
         le=MAX_EVIDENCE_CHARACTER_LIMIT,
@@ -136,7 +137,7 @@ class DiscordBotAnswerDetail(DiscordBotAnswerSummary):
     chat_provider_id: Optional[str] = None
     chat_model: Optional[str] = None
     reasoning_effort: Optional[ReasoningEffort] = None
-    retrieval_mode: Optional[RetrievalMode] = None
+    retrieval_mode: Optional[BotRetrievalMode] = None
     evidence_character_limit: Optional[int] = None
     recent_context: List[DiscordRecentMessage] = Field(default_factory=list)
     evidence: List[DiscordAnswerEvidence] = Field(default_factory=list)

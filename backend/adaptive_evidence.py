@@ -17,7 +17,8 @@ class EvidenceRecord:
 
 
 class EvidenceRegistry:
-    def __init__(self, character_limit: int) -> None:
+    def __init__(self, character_limit: int, max_messages: int = MAX_EVIDENCE_MESSAGES) -> None:
+        self.max_messages = max_messages
         self.character_limit = character_limit
         self.character_count = 0
         self.records: List[EvidenceRecord] = []
@@ -60,7 +61,7 @@ class EvidenceRegistry:
     def is_exhausted(self) -> bool:
         return (
             self.character_count >= self.character_limit
-            or len(self.records) >= MAX_EVIDENCE_MESSAGES
+            or len(self.records) >= self.max_messages
         )
 
     def _add_source(

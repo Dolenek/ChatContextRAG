@@ -31,6 +31,8 @@ class AgentTurn:
 
 
 class AgentChatSession(Protocol):
+    def revise(self, prompt: str) -> AgentTurn: ...
+
     def next_turn(
         self, tools: Sequence[AgentTool], tool_choice: Optional[str],
         tool_outputs: Sequence[AgentToolOutput] = (),

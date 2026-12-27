@@ -26,6 +26,7 @@ def build_session_message(message) -> ChatSessionMessage:
         role=message[0], content=message[1],
         sources=[ChatSource.model_validate(source) for source in message[2]],
         created_at=message[3],
+        research=message[5] if len(message) > 5 else None,
         tool_activity=[
             ChatToolActivity.model_validate(activity)
             for activity in (message[4] if len(message) > 4 else [])

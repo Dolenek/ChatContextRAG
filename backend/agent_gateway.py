@@ -6,6 +6,7 @@ from openai import OpenAIError
 from backend.agent_protocol import (
     AgentChatSession, AgentTool, AgentToolCall, AgentToolOutput, AgentTurn,
 )
+from backend.chat_cancellation import check_cancelled
 from backend.chat_models import ChatHistoryTurn, ReasoningEffort
 
 
@@ -48,9 +49,10 @@ class BaseAgentSession:
         self.strict_tools = strict_tools
 
     def _request_client(self):
+        check_cancelled()
         remaining = self.deadline - time.monotonic()
         if remaining <= 0:
-            raise AgentProtocolError("Adaptive chat exceeded its 120 second deadline.")
+            raise AgentProtocolError("Archive chat exceeded its deadline.")
         timeout = min(45.0, remaining)
         if hasattr(self.client, "with_options"):
             return self.client.with_options(timeout=timeout, max_retries=0)
@@ -79,6 +81,10 @@ class ResponsesAgentSession(BaseAgentSession):
             {"role": turn.role, "content": turn.content} for turn in self.history
         ]
         self.input_items.append({"role": "user", "content": self.question})
+
+    def revise(self, prompt):
+        self.input_items.append({"role": "user", "content": prompt})
+        return self.next_turn([], None)
 
     def next_turn(self, tools, tool_choice, tool_outputs=()) -> AgentTurn:
         self.input_items.extend(self._tool_outputs(tool_outputs))
@@ -139,6 +145,10 @@ class ChatCompletionsAgentSession(BaseAgentSession):
             {"role": turn.role, "content": turn.content} for turn in self.history
         )
         self.messages.append({"role": "user", "content": self.question})
+
+    def revise(self, prompt):
+        self.messages.append({"role": "user", "content": prompt})
+        return self.next_turn([], None)
 
     def next_turn(self, tools, tool_choice, tool_outputs=()) -> AgentTurn:
         self.messages.extend(self._tool_outputs(tool_outputs))

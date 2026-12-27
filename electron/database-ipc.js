@@ -74,6 +74,7 @@ class DatabaseIpcController {
 }
 
 function chatRequestOptions(request) {
+  if (request.retrieval_mode === "deep") return { timeoutMs: 250_000 };
   return request.retrieval_mode === "adaptive" ? { timeoutMs: 130_000 } : {};
 }
 

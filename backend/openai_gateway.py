@@ -58,7 +58,7 @@ class OpenAIEmbeddingProvider:
     ) -> List[List[float]]:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            raise ExternalIntegrationError("Adaptive chat exceeded its 120 second deadline.")
+            raise ExternalIntegrationError("Archive chat exceeded its deadline.")
         client = self.client.with_options(
             timeout=min(45.0, remaining), max_retries=0,
         ) if self.client else None
