@@ -1,4 +1,6 @@
 let settingsState = null;
+let indexRefreshPromise = null;
+let indexRefreshQueued = false;
 let showSettingsToast = () => {};
 let prepareSettingsOpen = async () => {};
 
@@ -81,7 +83,7 @@ async function applySettingsPayload(payload) {
   window.indexingApiKeyUi.render(settingsState);
   window.chatModelSettingsUi.render(settingsState);
   window.workspaceTimezoneUi.render(settingsState.workspace);
-  renderIndexes();
+  window.settingsIndexView.render(settingsState.embeddings);
   window.indexingJobHistoryUi.render(payload.indexingJobs);
   fillProviderSelect("#embedding-provider-select");
   fillProviderSelect("#chat-model-provider-select");
@@ -95,8 +97,7 @@ async function applySettingsPayload(payload) {
 
 function commitChatModel(savedModel, originalModel) {
   if (!settingsState) return;
-  window.interactionCoordinator.supersede("settings-refresh");
-  window.interactionCoordinator.supersede("settings-index-refresh");
+  supersedeSettingsReads();
   settingsState = {
     ...settingsState,
     chatModels: replaceChatModel(settingsState.chatModels || [], savedModel, originalModel),
@@ -108,7 +109,7 @@ function commitChatModel(savedModel, originalModel) {
 
 function commitDeletedChatModel(deletedModel) {
   if (!settingsState) return;
-  window.interactionCoordinator.supersede("settings-refresh");
+  supersedeSettingsReads();
   settingsState = {
     ...settingsState,
     chatModels: settingsState.chatModels.filter(
@@ -140,15 +141,39 @@ function modelIdentity(model) {
   return `${model.provider_id}\u0000${model.model}`;
 }
 
-async function refreshIndexState() {
-  if (!window.settingsOverlay.isOpen()) return;
-  await window.interactionCoordinator.runLatest(
-    "settings-index-refresh", loadSettingsPayload, (payload) => {
-      commitSettingsState(payload.settings);
-      renderIndexes();
-      window.indexingJobHistoryUi.render(payload.indexingJobs);
-    },
-  );
+function refreshIndexState() {
+  if (!window.settingsOverlay.isOpen()) return Promise.resolve();
+  indexRefreshQueued = true;
+  indexRefreshPromise ??= Promise.resolve().then(drainIndexRefreshes);
+  return indexRefreshPromise;
+}
+
+async function drainIndexRefreshes() {
+  try {
+    while (indexRefreshQueued && window.settingsOverlay.isOpen()) {
+      indexRefreshQueued = false;
+      try {
+        await window.interactionCoordinator.runLatest(
+          "settings-index-refresh", loadSettingsPayload, applyIndexRefresh,
+        );
+      } catch (error) {
+        if (!indexRefreshQueued && window.settingsOverlay.isOpen()) {
+          showSettingsToast(error.message, true);
+        }
+      }
+    }
+  } finally {
+    indexRefreshPromise = null;
+    indexRefreshQueued = false;
+  }
+}
+
+function applyIndexRefresh(payload) {
+  if (indexRefreshQueued || !window.settingsOverlay.isOpen() || !settingsState) return;
+  // An index notification has no authority over provider, model or timezone edits.
+  settingsState = { ...settingsState, embeddings: payload.settings.embeddings };
+  window.settingsIndexView.render(settingsState.embeddings);
+  window.indexingJobHistoryUi.render(payload.indexingJobs);
 }
 
 async function loadSettingsPayload() {
@@ -159,7 +184,18 @@ async function loadSettingsPayload() {
   return { settings: nextSettings, indexingJobs: status.indexing_jobs || [] };
 }
 
+function supersedeSettingsReads() {
+  window.interactionCoordinator.supersede("settings-refresh");
+  supersedeIndexRefresh();
+}
+
+function supersedeIndexRefresh() {
+  indexRefreshQueued = false;
+  window.interactionCoordinator.supersede("settings-index-refresh");
+}
+
 function commitSettingsState(nextSettings) {
+  supersedeIndexRefresh();
   settingsState = nextSettings;
   window.workspaceCache.store("settings", nextSettings);
 }
@@ -193,77 +229,6 @@ function renderProviders() {
     }
     return row;
   }));
-}
-
-function renderIndexes() {
-  const activeId = settingsState.embeddings.active_embedding_index_id;
-  const rows = settingsState.embeddings.indexes.map(
-    (index) => createIndexRow(index, activeId),
-  );
-  document.querySelector("#embedding-index-list").replaceChildren(...rows);
-}
-
-function createIndexRow(index, activeId) {
-  const chunkCount = index.summary_ready === false ? "—" : index.chunk_count;
-  const label = `${index.model} · ${index.dimensions}D · ${chunkCount} chunků`;
-  const row = createSettingsRow(index.name, `${label} · ${index.status}`);
-  appendIndexSummaryState(row, index);
-  row.append(createAutoSyncToggle(index));
-  appendIndexActions(row, index, activeId);
-  if (index.last_error && !index.active_job_id) {
-    row.append(createDetail(index.last_error, "error-detail"));
-  }
-  return row;
-}
-
-function createAutoSyncToggle(index) {
-  const toggle = document.createElement("label");
-  const checkbox = document.createElement("input");
-  toggle.className = "compact-toggle";
-  checkbox.type = "checkbox";
-  checkbox.checked = index.auto_sync;
-  checkbox.addEventListener("change", () => updateAutoSync(index, checkbox));
-  toggle.append(checkbox, document.createTextNode(" Auto-sync"));
-  return toggle;
-}
-
-function appendIndexActions(row, index, activeId) {
-  if (index.embedding_index_id !== activeId && index.status === "ready") {
-    const activateButton = actionButton(
-      "Aktivovat", () => activateIndex(index.embedding_index_id, activateButton),
-    );
-    row.append(activateButton);
-  } else if (index.embedding_index_id === activeId) {
-    row.classList.add("active-settings-row");
-  }
-  if (index.summary_ready !== false && index.pending_message_count && !index.active_job_id) {
-    const syncButton = actionButton(
-      `Sync ${index.pending_message_count}`, () => syncIndex(index, syncButton),
-    );
-    row.append(syncButton);
-  }
-  if (!index.active_job_id) {
-    const rebuildButton = actionButton(
-      "Rebuild", () => rebuildIndex(index, rebuildButton),
-    );
-    row.append(rebuildButton);
-  }
-  if (index.embedding_index_id !== activeId) {
-    const deleteButton = actionButton(
-      "Smazat", () => removeIndex(index, deleteButton), "danger-link",
-    );
-    row.append(deleteButton);
-  }
-}
-
-function appendIndexSummaryState(row, index) {
-  if (index.summary_ready === false) {
-    row.append(createDetail("Připravuji souhrn…"));
-  } else if (index.summary_error) {
-    row.append(createDetail("Obnova souhrnu selhala. Zkuste ji spustit znovu.", "error-detail"));
-  } else if (index.summary_refreshing || index.summary_is_stale) {
-    row.append(createDetail("Souhrn se aktualizuje…"));
-  }
 }
 
 async function saveProvider(submitEvent) {
@@ -320,11 +285,11 @@ function commitProviderProfile(savedProvider) {
 
 function updateSettings(project) {
   const previousState = settingsState;
-  window.interactionCoordinator.supersede("settings-refresh");
+  supersedeSettingsReads();
   settingsState = project(settingsState);
   window.workspaceCache.store("settings", settingsState);
   renderProviders();
-  renderIndexes();
+  window.settingsIndexView.render(settingsState.embeddings);
   void window.modelSelector?.prepare(settingsState);
   return previousState;
 }
@@ -357,11 +322,6 @@ function resetSettingsDrafts() {
   document.querySelector("#connection-token").value = "";
 }
 function removeProvider(...args) { return window.settingsEntityActions.removeProvider(...args); }
-function activateIndex(...args) { return window.settingsEntityActions.activateIndex(...args); }
-function syncIndex(...args) { return window.settingsEntityActions.syncIndex(...args); }
-function rebuildIndex(...args) { return window.settingsEntityActions.rebuildIndex(...args); }
-function removeIndex(...args) { return window.settingsEntityActions.removeIndex(...args); }
-function updateAutoSync(...args) { return window.settingsEntityActions.updateAutoSync(...args); }
 
 function fillProviderSelect(selector) {
   const select = document.querySelector(selector);

@@ -193,6 +193,14 @@ reconciliation invalidates the cache and reports a nonblocking warning; it does
 not undo the confirmed mutation. Settings refreshes are revisioned so an older
 server snapshot cannot replace a newer local commit.
 
+While Settings is open, simultaneous job completion notifications share one
+settings read and one status read. Notifications arriving during those reads
+request a single follow-up for that batch. The renderer discards superseded
+results and results arriving after the overlay closes. A background index
+refresh updates only the embedding indexes and job history. It preserves
+provider edits, the selected chat model, workspace timezone and the freshness
+of the shared settings cache.
+
 **Lokální Discord scanner** appears under **Sources and imports** only when an
 Electron runtime advertises `embeddedDiscord`. It is available for both Local
 and Remote targets, writes through the active workspace backend, and remains

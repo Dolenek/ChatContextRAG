@@ -11,6 +11,9 @@ test("settings UI is isolated through preload and carries model selection to cha
   const html = read("renderer/index.html");
   const preload = read("electron/preload.js");
   const settingsUi = read("renderer/settings-ui.js");
+  const indexView = read("renderer/settings-index-view.js");
+  const viewPosition = html.indexOf('src="settings-index-view.js"');
+  assert.ok(viewPosition >= 0 && viewPosition < html.indexOf('src="settings-ui.js"'));
   const modelSelector = read("renderer/model-selector.js");
   const controller = read("renderer/chat-controller.js");
 
@@ -35,9 +38,9 @@ test("settings UI is isolated through preload and carries model selection to cha
   assert.match(modelSelector, /saveChatDefault/);
   assert.match(modelSelector, /releaseSessionSelection/);
   assert.match(modelSelector, /model-provider-list/);
-  assert.match(settingsUi, /index\.last_error && !index\.active_job_id/);
+  assert.match(indexView, /index\.last_error && !index\.active_job_id/);
   assert.match(settingsUi, /refreshReadModel\("all"\)/);
-  assert.match(settingsUi, /index\.summary_ready === false \? "—"/);
+  assert.match(indexView, /index\.summary_ready === false \? "—"/);
   assert.match(settingsUi, /Nastavit klíč pro indexing/);
   assert.match(settingsUi, /onClose: resetSettingsDrafts/);
   assert.match(read("renderer/chat-model-settings-ui.js"), /actionButton\("Upravit"/);
