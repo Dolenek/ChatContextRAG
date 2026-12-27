@@ -2,6 +2,7 @@
 import re
 
 from backend.openai_gateway import ExternalIntegrationError
+from backend.semantic_budget import semantic_sources
 
 CITATION = re.compile(r"\[(E[0-9]+)\]")
 CITATION_GROUP = re.compile(r"\[\s*[Ee]\s*[0-9]+(?:\s*[,;]\s*[Ee]\s*[0-9]+)*\s*\]")
@@ -31,18 +32,10 @@ def validate_citations(answer, sources):
 
 
 def deterministic_answer(provider, request, sources, chunks):
-    snapshots = []
-    remaining = 24_000
-    for source in sources[:48]:
-        if not remaining:
-            break
-        content = source.content[:remaining]
-        truncated = len(content) < len(source.content)
-        snapshots.append(source.model_copy(update={
-            "evidence_id": f"E{len(snapshots) + 1}", "content": content,
-            "content_truncated": truncated, "chunk": None if truncated else source.chunk,
-        }))
-        remaining -= len(content)
+    snapshots = [
+        source.model_copy(update={"evidence_id": f"E{index}"})
+        for index, source in enumerate(semantic_sources(sources, 48, 24_000), 1)
+    ]
     if callable(getattr(provider, "answer_with_evidence", None)):
         answer = provider.answer_with_evidence(
             request.question, request.history,

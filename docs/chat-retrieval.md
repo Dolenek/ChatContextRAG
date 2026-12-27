@@ -145,9 +145,10 @@ The interval is enforced in PostgreSQL at every evidence boundary:
 Both candidate paths inspect at most 32 rows. A bounded interval is divided into
 at most eight temporal buckets. The best reciprocal-rank candidate from each
 non-empty bucket is selected first, then remaining positions are filled by the
-global score. The model still receives at most eight chunks and 48 unique
-messages. Time-aware chunk and canonical-message indexes support these filters;
-retrieval and context statements retain their 10-second timeout. Vector searches
+global score. Each semantic search projects at most eight chunks into the
+remaining [evidence budget](#evidence-and-security). Time-aware chunk and
+canonical-message indexes support these filters. Retrieval and context
+statements retain their 10-second timeout. Vector searches
 with a source or calendar filter enable pgvector's strict iterative HNSW scan, so
 the graph traversal continues past globally close rows rejected by server-owned
 filters instead of incorrectly returning an empty candidate set.
@@ -169,10 +170,19 @@ first-visible order. Original messages are deduplicated by source type,
 conversation, and source message ID. A duplicate tool result contains only its
 existing evidence ID, not a second copy of the text.
 
-Adaptive evidence has a per-chat character limit from 4,000 through 48,000. A
-model configuration defaults to 24,000. At most 48 unique messages are exposed.
-The final fitting message may be shortened and carries `content_truncated`; later
-results carry `budget_exhausted`. The persisted and returned `sources` array
+Adaptive and deep chats use a configured evidence limit of 4,000 to 48,000
+content characters per answer, with a default of 24,000. Across all tool calls
+in one answer, adaptive mode exposes at most 48 distinct messages and deep mode
+at most 96. Each new question starts with a fresh budget and evidence IDs.
+When semantic results exceed a limit, all three chat modes share the remaining
+message slots and characters across ranked chunks. Short chunks release their
+unused share. Within a chunk the first message of each consecutive run of
+identical text by the same author takes priority over repetitions. Selected
+messages retain their original order. Direct text and context tools preserve
+their requested order. Earlier evidence IDs consume no additional slots.
+
+A shortened message carries `content_truncated`. The tool reports
+`budget_exhausted` when the limit is reached. The persisted and returned `sources` array
 contains every unique original message whose content was visible to the model,
 whether or not the answer cited it. Semantic results use
 `evidence_origin="search"`, direct occurrences use `"text_search"`, and
@@ -196,11 +206,14 @@ the `tool` role. Both preserve reasoning effort and the full tool-call state.
 Built-in OpenAI tools use strict schemas. Custom OpenAI-compatible profiles use
 non-strict schemas and the same server-side argument validation.
 
-Every adaptive or deep model request disables SDK retries. The ordinary adaptive loop has a
-120-second deadline, each provider request is capped by the remaining deadline
-and 45 seconds, and each retrieval database operation has a 10-second statement
-timeout. Electron and the web gateway allow 130 seconds for ordinary adaptive chat
-requests; other backend requests retain their ordinary timeout.
+Adaptive and deep requests disable SDK retries. Each provider request is capped
+by the remaining deadline and 45 seconds. Each retrieval database operation
+has a 10-second statement timeout.
+
+| Retrieval mode | Backend deadline | Web and Electron timeout |
+| --- | ---: | ---: |
+| Adaptive | 120 seconds | 130 seconds |
+| Deep | 240 seconds | 250 seconds |
 
 ## API and persistence
 
@@ -215,11 +228,12 @@ reasoning effort, mode, and evidence limit. A continuation must match all six
 properties. Restored sessions use their stored mode and limit; changing any of
 these composer settings starts a new chat.
 
-`POST /chat/stream` returns NDJSON records named `tool_started`,
-`tool_completed`, `tool_failed`, `tool_skipped`, `final`, and `error`. The web
-gateway forwards records as they arrive, while Electron correlates IPC progress
-by request ID. `POST /chat` remains synchronous and returns the same final audit.
-Each assistant message persists `tool_activity`; old rows migrate to `[]`.
+`POST /chat/stream` returns NDJSON records named `tool_started`, `tool_completed`,
+`tool_failed`, `tool_skipped`, `final` and `error`. Deep mode also emits
+[`research_progress`](#deep-event-reconstruction). The web gateway forwards
+records as they arrive. Electron correlates IPC progress by request ID.
+`POST /chat` returns the complete response with the same final audit. Each
+assistant message persists `tool_activity`. Older rows migrate to `[]`.
 
 The audit contains only the tool order, name, status, typed safe arguments,
 workspace timezone, normalized UTC interval, result and new-evidence counts,
