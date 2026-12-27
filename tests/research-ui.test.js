@@ -119,6 +119,9 @@ test("the newest restored conversation wins when responses arrive in reverse ord
   await first;
   assert.deepEqual(events, ["B"]);
   assert.equal(window.chatController.isReadOnly(), true);
+  window.chatController.scopeAvailabilityChanged(false);
+  window.chatController.scopeAvailabilityChanged(true);
+  assert.equal(window.chatController.isReadOnly(), true);
 });
 
 test("inline and timeline citations resolve against their own source list without HTML", () => {

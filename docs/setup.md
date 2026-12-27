@@ -323,13 +323,15 @@ normalized first question (up to 80 characters). Later turns append to it.
 User-renamed titles accept up to 120 characters and are not regenerated.
 
 Changing the chat scope, provider, model, retrieval mode, reasoning effort,
-archive-tool support, or evidence limit resets visible history. Chat is
-disabled when the active embedding index or either required provider is
-unavailable. Restored chats keep their original source, model, reasoning effort,
+archive-tool support, or evidence limit resets visible history. Deterministic
+chat requires the active embedding index and both providers. Adaptive and deep
+modes can use raw text search with an archive-tool-capable chat model even
+before indexing finishes. Restored chats keep their original source, model, reasoning effort,
 retrieval mode, and evidence limit. If the source or model no
 longer exists, the old messages and grounding remain readable, but the composer
-explains why it is read-only instead of silently switching context. Clearing the
-RAG database preserves chat history; chats whose source was cleared become
+explains why it is read-only. Clearing the archive preserves chat history by
+default. Select the separate history deletion checkbox to also remove saved
+chats and evidence snapshots. A preserved chat whose source was cleared becomes
 read-only. Recent sessions belong to the active backend workspace, so desktop
 and web see the same list only when they connect to that backend.
 

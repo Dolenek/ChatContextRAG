@@ -40,8 +40,8 @@ The gateway exposes an explicit allowlist rather than every FastAPI route:
   bounded query. `GET /indexing/jobs/{id}`, retry, cancel, and pending endpoints
   manage individual jobs. Job views include source type plus conversation and
   container labels.
-- `GET /chat/scopes` lists active-index conversations from the persistent UI
-  read model.
+- `GET /chat/scopes` lists stored source conversations with raw message counts
+  from the archive projection, including conversations waiting for embeddings.
 - `POST /chat` performs source-scoped deterministic, adaptive or deep RAG with an
   optional provider, model, reasoning effort, mode, evidence limit, and
   `session_id`. Adaptive models choose between semantic active-index retrieval

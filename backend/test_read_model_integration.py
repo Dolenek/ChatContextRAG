@@ -19,6 +19,37 @@ TEST_DSN = os.environ.get("POSTGRES_TEST_DSN")
 
 
 @pytest.mark.skipif(not TEST_DSN, reason="POSTGRES_TEST_DSN is not configured")
+def test_text_scopes_are_source_specific_without_any_vectors_or_active_index():
+    with isolated_database_dsn() as dsn:
+        store = PostgresReadModelStore(dsn)
+        repository = PostgresRawMessageRepository(dsn, read_model_store=store)
+        repository.ensure_schema()
+        PostgresHybridRepository(dsn, 2, store).ensure_schema()
+        for source in ("discord", "whatsapp"):
+            session = repository.create_session(IngestionSessionRequest(
+                source_type=source, conversation_id="shared",
+            ))
+            repository.store_messages(session.session_id, [NormalizedMessage(
+                external_id=source + "-1", author="Eva", content="Javor",
+                channel="Javor", timestamp=None, channel_id=None, guild_id=None,
+                source_type=source, conversation_id="shared", container_label=source,
+            )])
+            repository.finish_session(session.session_id, "completed", False)
+        run_every_refresh(dsn)
+        with psycopg.connect(dsn) as connection:
+            connection.execute("UPDATE rag_application_settings SET active_embedding_index_id=NULL")
+            scopes = PostgresReadModelReader(dsn).scopes(connection)
+            assert scopes.summary_ready and not scopes.summary_is_stale
+            assert [(s.source_type, s.conversation_id, s.container_name, s.message_count)
+                    for s in scopes.scopes] == [
+                ("discord", "shared", "discord", 1), ("whatsapp", "shared", "whatsapp", 1),
+            ]
+        repository.delete_all()
+        with psycopg.connect(dsn) as connection:
+            assert PostgresReadModelReader(dsn).scopes(connection).scopes == []
+
+
+@pytest.mark.skipif(not TEST_DSN, reason="POSTGRES_TEST_DSN is not configured")
 def test_backfill_invalidation_failure_and_atomic_empty_reset() -> None:
     with isolated_database_dsn() as database_dsn:
         store = PostgresReadModelStore(database_dsn)
@@ -57,28 +88,21 @@ def test_backfill_invalidation_failure_and_atomic_empty_reset() -> None:
 
 def assert_failed_refresh_preserves_scope(database_dsn, store) -> None:
     with psycopg.connect(database_dsn) as connection:
-        index_id = PostgresReadModelReader.active_index_id(connection)
-        connection.execute("""INSERT INTO chat_scope_read_model
-            (embedding_index_id,source_type,conversation_id,display_name,message_count)
-            VALUES (%s,'test','preserved','Preserved',2)""", (index_id,))
-        store.invalidate_index(connection, index_id, immediate=True)
+        before = PostgresReadModelReader(database_dsn).scopes(connection)
+        assert before.scopes
+        store.invalidate_all(connection, immediate=True)
     refresher = PostgresReadModelRefresher(database_dsn, debounce_seconds=0)
-    refresher._replace_breakdowns = fail_breakdown_refresh
-
+    refresher._replace_archive_breakdowns = fail_breakdown_refresh
     assert refresher.refresh_next()
 
     with psycopg.connect(database_dsn) as connection:
-        scope_exists = connection.execute("""SELECT 1 FROM chat_scope_read_model
-            WHERE embedding_index_id=%s AND conversation_id='preserved'""",
-            (index_id,),
-        ).fetchone()
-        state = connection.execute("""SELECT status FROM read_model_refresh_state
-            WHERE projection_key=%s""", (f"index:{index_id}",)).fetchone()
-    assert scope_exists == (1,)
-    assert state == ("failed",)
+        current = PostgresReadModelReader(database_dsn).scopes(connection)
+    assert current.scopes == before.scopes
+    assert current.summary_ready and current.summary_is_stale and current.summary_error
 
 
-def fail_breakdown_refresh(_connection, _index_id) -> None:
+def fail_breakdown_refresh(connection) -> None:
+    connection.execute("DELETE FROM archive_breakdown_read_model")
     raise RuntimeError("simulated projection failure")
 
 

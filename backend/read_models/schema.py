@@ -1,7 +1,7 @@
 from typing import List
 
 
-READ_MODEL_SCHEMA_VERSION = 2
+READ_MODEL_SCHEMA_VERSION = 3
 ARCHIVE_PROJECTION_KEY = "archive"
 
 
@@ -10,6 +10,10 @@ def read_model_schema_statements() -> List[str]:
         _refresh_state_table(),
         _workspace_summary_table(),
         _archive_breakdown_table(),
+        """ALTER TABLE archive_breakdown_read_model
+            ADD COLUMN IF NOT EXISTS source_type TEXT,
+            ADD COLUMN IF NOT EXISTS conversation_id TEXT,
+            ADD COLUMN IF NOT EXISTS container_name TEXT""",
         _archive_breakdown_order_index(),
         _index_summary_table(),
         _scope_table(),

@@ -2,29 +2,30 @@ const chatScopeSelect = document.querySelector("#chat-scope-select");
 const chatScopeStatus = document.querySelector("#chat-scope-status");
 const chatScopeList = document.querySelector("#chat-scope-list");
 const availableChatScopes = new Map();
-let unavailableRestoredScope = null;
+let scopeRefreshGeneration = 0;
 let scopeChangeListener = () => {};
 
 async function refreshChatScopes(force = false) {
-  const previousKey = chatScopeSelect.value;
+  const generation = ++scopeRefreshGeneration;
   const cached = window.workspaceCache.peek("chat-scopes");
-  if (cached) renderScopeResponse(cached, previousKey);
+  if (cached) renderScopeResponse(cached, chatScopeSelect.value);
   const request = window.workspaceCache.load(
     "chat-scopes", window.chatContext.getChatScopes, 60000, force,
   );
   if (cached && !force) {
+    setScopeLoading(false);
     void request.then((response) => {
-      renderScopeResponse(response, chatScopeSelect.value);
+      if (generation === scopeRefreshGeneration) renderScopeResponse(response, chatScopeSelect.value);
     }).catch((error) => window.appUi?.showToast(error.message, true));
     return cached;
   }
   setScopeLoading(true);
   try {
     const response = await request;
-    renderScopeResponse(response, previousKey);
+    if (generation === scopeRefreshGeneration) renderScopeResponse(response, chatScopeSelect.value);
     return response;
   } finally {
-    setScopeLoading(false);
+    if (generation === scopeRefreshGeneration) setScopeLoading(false);
   }
 }
 
@@ -42,7 +43,7 @@ function renderScopeSummaryState(response, scopeCount) {
   }
   const baseLabel = scopeCount
     ? `${scopeCount} dostupných konverzací`
-    : "Zatím není dostupná žádná zaindexovaná konverzace";
+    : "Zatím není dostupná žádná uložená konverzace";
   if (response.summary_error) chatScopeStatus.textContent = `${baseLabel} · obnova selhala`;
   else if (response.summary_refreshing) chatScopeStatus.textContent = `${baseLabel} · aktualizuji`;
   else if (response.summary_is_stale) chatScopeStatus.textContent = `${baseLabel} · čeká na obnovu`;
@@ -50,6 +51,7 @@ function renderScopeSummaryState(response, scopeCount) {
 }
 
 function renderChatScopes(scopes, preferredKey) {
+  const previous = availableChatScopes.get(preferredKey);
   availableChatScopes.clear();
   const allOption = new Option("Všechny uložené zprávy", "");
   const sourceGroups = groupScopesBySource(scopes);
@@ -57,20 +59,21 @@ function renderChatScopes(scopes, preferredKey) {
     allOption,
     ...[...sourceGroups.entries()].map(createSourceGroup),
   );
-  preserveUnavailableScope(preferredKey);
+  if (previous && !availableChatScopes.has(preferredKey)) {
+    addUnavailableScope(preferredKey, previous);
+  }
   const selectedKey = availableChatScopes.has(preferredKey) ? preferredKey : "";
   chatScopeSelect.value = selectedKey;
   renderScopeButtons(scopes, selectedKey);
   updateActiveScopeLabel();
+  const wasAvailable = !previous?.unavailable;
+  if (previous && wasAvailable !== isScopeAvailable()) {
+    window.chatController?.scopeAvailabilityChanged?.(isScopeAvailable());
+  }
 }
 
-function preserveUnavailableScope(preferredKey) {
-  if (!unavailableRestoredScope || scopeKey(unavailableRestoredScope) !== preferredKey) return;
-  if (availableChatScopes.has(preferredKey)) {
-    unavailableRestoredScope = null;
-    return;
-  }
-  addUnavailableScope(preferredKey, unavailableRestoredScope);
+function isScopeAvailable() {
+  return !availableChatScopes.get(chatScopeSelect.value)?.unavailable;
 }
 
 function groupScopesBySource(scopes) {
@@ -131,9 +134,6 @@ function selectScope(key) {
 }
 
 function handleScopeChange() {
-  if (!availableChatScopes.get(chatScopeSelect.value)?.unavailable) {
-    unavailableRestoredScope = null;
-  }
   document.querySelectorAll(".scope-item").forEach((button) => {
     button.classList.toggle("active", button.dataset.scopeKey === chatScopeSelect.value);
   });
@@ -172,8 +172,7 @@ function restoreScope(scope) {
   const key = scopeKey(scope);
   const selectedScope = availableChatScopes.get(key);
   const isAvailable = Boolean(selectedScope && !selectedScope.unavailable);
-  unavailableRestoredScope = isAvailable ? null : scope;
-  if (!isAvailable) addUnavailableScope(key, scope);
+  if (!selectedScope) addUnavailableScope(key, scope);
   chatScopeSelect.value = key;
   updateRestoredScopeUi();
   return isAvailable;
@@ -184,7 +183,9 @@ function addUnavailableScope(key, scope) {
   availableChatScopes.set(key, {
     ...scope, display_name: label, message_count: 0, unavailable: true,
   });
-  chatScopeSelect.append(new Option(label, key));
+  const option = new Option(label, key);
+  option.disabled = true;
+  chatScopeSelect.append(option);
 }
 
 function updateRestoredScopeUi() {
@@ -225,6 +226,7 @@ document.querySelector(".scope-picker").addEventListener("click", openScopePicke
 window.chatScopeSelector = {
   bind: (listener) => { scopeChangeListener = listener; },
   getSelectedScope,
+  isAvailable: isScopeAvailable,
   refresh: refreshChatScopes,
   restoreScope,
 };

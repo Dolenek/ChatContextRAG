@@ -33,7 +33,10 @@ status. Native selection menus use dark surfaces, light option text, and violet
 group labels throughout the renderer. Focusing the scope selector outlines the
 complete **Search in** control rather than only the native select. Clicking any
 part of that control opens its native menu. Scope options carry a source icon and
-conversation label. The selector and archive-ready status share the composer's
+conversation label. Stored conversations appear even before vector indexing.
+An unavailable selection remains visible and read-only until its source returns
+or the user chooses another scope. Background refreshes preserve the latest
+selection. The selector and archive-ready status share the composer's
 centered, capped width: **Search in** starts at the composer's left edge, while
 the status label and progress track end at its right edge. At drawer widths, the
 context control sits between these two aligned controls. The archive progress
