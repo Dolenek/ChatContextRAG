@@ -4,9 +4,22 @@ import re
 from backend.openai_gateway import ExternalIntegrationError
 
 CITATION = re.compile(r"\[(E[0-9]+)\]")
+CITATION_GROUP = re.compile(r"\[\s*[Ee]\s*[0-9]+(?:\s*[,;]\s*[Ee]\s*[0-9]+)*\s*\]")
+REFERENCE_START = re.compile(r"\[\s*[Ee]\s*\d")
+
+
+def _individual_citations(match):
+    return " ".join(f"[E{number}]" for number in re.findall("[0-9]+", match.group()))
+
+
+def verified_answer(answer, sources):
+    normalized = CITATION_GROUP.sub(_individual_citations, answer)
+    return normalized, validate_citations(normalized, sources)
 
 
 def validate_citations(answer, sources):
+    if REFERENCE_START.search(CITATION.sub("", answer)):
+        raise ExternalIntegrationError("Answer cites malformed archive evidence.")
     known = {source.evidence_id for source in sources}
     cited = set(CITATION.findall(answer))
     if not cited.issubset(known):
@@ -46,4 +59,4 @@ def deterministic_answer(provider, request, sources, chunks):
             request.question, request.history, chunks, request.reasoning_effort,
         )
         return answer, sources
-    return answer, validate_citations(answer, snapshots)
+    return verified_answer(answer, snapshots)

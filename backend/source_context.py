@@ -100,7 +100,7 @@ class SourceContextProjector:
     def _message_source(message, group, chunk) -> ChatSource:
         return ChatSource(
             author=message.author, content=message.content,
-            timestamp=message.timestamp,
+            timestamp=message.timestamp, message_order=message.message_order,
             channel=message.conversation_label or message.channel,
             similarity_score=group.score, score_kind=group.score_kind,
             source_message_ids=[message.external_id], chunk=chunk,

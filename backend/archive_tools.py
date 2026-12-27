@@ -123,7 +123,7 @@ class ScopedArchiveTools:
     def _message_source(message: NormalizedMessage, origin: str) -> ChatSource:
         return ChatSource(
             author=message.author, content=message.content,
-            timestamp=message.timestamp,
+            timestamp=message.timestamp, message_order=message.message_order,
             channel=message.conversation_label or message.channel,
             similarity_score=0.0, match_score=0.0, score_kind="unknown",
             source_message_ids=[message.external_id],

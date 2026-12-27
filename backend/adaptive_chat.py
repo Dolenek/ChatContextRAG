@@ -4,7 +4,7 @@ from typing import List, Optional
 from backend.adaptive_evidence import EvidenceRegistry
 from backend.deep_research import DEEP_SECONDS, DeepResearch, INSTRUCTIONS
 from backend.research_report import report_text
-from backend.chat_evidence import validate_citations
+from backend.chat_evidence import verified_answer
 from backend.agent_gateway import AgentProtocolError
 from backend.adaptive_tool_execution import (
     AdaptiveArchiveToolExecutor, check_adaptive_deadline,
@@ -63,10 +63,7 @@ class AdaptiveChatOrchestrator:
                 request.reasoning_effort, deadline,
             )
             if deep:
-                investigation = DeepResearch(
-                    self.tool_executor, self.retrieval_tools, registry, deadline, self.recorder.callback,
-                )
-                self.research = investigation.investigate(session)
+                self.research = self._research_report(session, registry, deadline)
                 answer = report_text(self.research)
             else:
                 answer = self._run_session(session, registry, deadline)
@@ -76,8 +73,18 @@ class AdaptiveChatOrchestrator:
         answer = self._final_text(answer)
         sources = registry.sources()
         if not self.allow_general_knowledge:
-            sources = validate_citations(answer, sources)
+            answer, sources = verified_answer(answer, sources)
         return answer, sources, self.recorder.activities
+
+    def _research_report(self, session, registry, deadline):
+        investigation = DeepResearch(
+            self.tool_executor, self.retrieval_tools, registry, deadline, self.recorder.callback,
+        )
+        report = investigation.investigate(session)
+        completed = sum(action.status == "completed" for action in self.recorder.activities)
+        if completed < 2:
+            return report.model_copy(update={"incomplete": True})
+        return report
 
     def _run_session(self, session, registry, deadline) -> str:
         first_turn = session.next_turn(

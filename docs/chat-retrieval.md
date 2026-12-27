@@ -16,7 +16,9 @@ is documented in [Discord bot](discord-bot.md).
 ## Deep event reconstruction
 
 Deep mode uses the same server scope, timezone, evidence IDs and tool schemas.
-It starts with one search and requests a follow-up check. Up to four search
+It starts with one search and requests a follow-up check. Reports with fewer
+than two completed archive actions are always marked incomplete, including
+when a reserved synthesis window cuts the search short. Up to four search
 rounds, a final synthesis and one optional repair fit within six model calls,
 ten executed tools, 240 seconds and 96 distinct messages. The evidence character
 limit is shared across rounds with cumulative allocations of 40%, 70%, 90% and
@@ -33,6 +35,10 @@ The model returns JSON items of kind `event`, `outcome`, `conflict` or
 `inference` with plain text and one to eight evidence IDs. The server checks
 the IDs, derives author and timestamp from the first source, and orders events
 by that timestamp with undated events last. Source time is the message time.
+Events with identical timestamps are grouped by source and conversation,
+then ordered by the original message position and ID when available. This
+tie-breaker does not imply causality across conversations. The server stores
+the sorted report without exposing the numeric position to the browser.
 Claims without valid references are retried once when possible, then omitted.
 Missing evidence, invalid items and unresolved gaps produce an incomplete
 report. Reference checks cannot prove the truth of a claim.
@@ -152,7 +158,10 @@ New answer sources store the visible text, `evidence_id`, `content_truncated`,
 origin and `cited` flag. Restoring a chat reads those snapshots, even if raw
 messages have changed. Supplemental chunk context is distinct from model input.
 Legacy sources lack evidence IDs and use the compatibility projector. Chat
-rejects references to unknown evidence IDs before saving. ID checks establish
+normalizes grouped or spaced references like `[ e1, E2 ]` to `[E1] [E2]` and
+rejects malformed or unknown archive references before saving. Research items
+must supply references in `evidence_ids`. Inline numeric citations in item text
+are invalid even during repair. ID checks establish
 referential integrity only. They cannot establish semantic support for a claim.
 
 The evidence registry assigns stable `[E1]`, `[E2]`, and later identifiers in

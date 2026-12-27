@@ -90,6 +90,30 @@ def test_sorted_sources_restore_with_report_and_original_dates():
     assert session.retrieval_mode == "deep" and session.evidence_character_limit == 24000
 
 
+@pytest.mark.parametrize("reason", ["invalid_context", "time_reserve", "successful_retry"])
+def test_complete_report_requires_two_executed_checks(monkeypatch, reason):
+    invalid = call("c", "read_message_context", {
+        "evidence_id": "E999", "before_count": 1, "after_count": 1,
+    })
+    turns = [search_turn("aa")]
+    if reason == "time_reserve":
+        monkeypatch.setattr("backend.adaptive_chat.DEEP_SECONDS", 44)
+    else:
+        turns.append(AgentTurn("", [invalid]))
+    if reason == "successful_retry":
+        turns.append(search_turn("bb"))
+    turns.append(AgentTurn(draft(("Návrh", ["E1"], "event")), []))
+    tools = FakeArchiveTools({"aa": [source("first", "Návrh")]})
+    engine = AdaptiveChatOrchestrator(FakeAgentProvider(turns), tools)
+
+    answer, _ = engine.answer(request())
+
+    assert "[E1]" in answer
+    assert len(tools.actions) == (2 if reason == "successful_retry" else 1)
+    assert engine.research.incomplete == (reason != "successful_retry")
+    assert ("neúplná" in answer) == engine.research.incomplete
+
+
 def test_no_sources_never_returns_unverified_text():
     provider = FakeAgentProvider([search_turn("aa"), search_turn("bb"),
                                   AgentTurn("unsupported claims", [])])
