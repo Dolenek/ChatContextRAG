@@ -64,7 +64,10 @@ retrieval query in this mode.
 Full-text candidates expand only inside their source conversation, stop at a
 20-minute gap, and contain the anchor and up to four messages on each side.
 One SQL statement expands the ranked text hits using ordered lateral probes
-before loading neighboring text. Fully redundant neighborhoods are dropped,
+before loading neighboring text. Matching first and last message IDs can
+contribute separate neighborhoods. Repeated content in separate calendar
+windows retains its own anchors. A vector match suppresses a text anchor only
+when it contains that message. Fully redundant neighborhoods are dropped,
 and substantially overlapping ones are deferred. Vector and full-text ranks are
 combined with reciprocal-rank fusion and a small recency multiplier. If hybrid
 retrieval has no results, the legacy vector repository remains the fallback.

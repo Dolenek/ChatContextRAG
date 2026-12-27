@@ -7,26 +7,26 @@ from backend.vector_models import RetrievedChunk
 def fuse_candidates(vector_rows, text_rows, text_candidates, limit, time_range=None):
     text_rank = {row[0]: index for index, row in enumerate(text_rows, start=1)}
     candidates = []
-    matched_hashes = set()
+    matched_messages = set()
     for rank, row in enumerate(vector_rows, start=1):
         score = 1 / (60 + rank)
         matching = [text_rank[value] for value in row[11] if value in text_rank]
         if matching:
             score += 1 / (60 + min(matching))
-            matched_hashes.update(value for value in row[11] if value in text_rank)
+            matched_messages.update(row[6])
         candidates.append((score * recency_multiplier(row[4]), vector_chunk(row)))
-    append_text_candidates(
-        candidates, text_candidates, matched_hashes,
-    )
+    append_text_candidates(candidates, text_candidates, text_rank, matched_messages)
     candidates.sort(key=lambda item: item[0], reverse=True)
     selected = temporal_selection(diversify(candidates), limit, time_range)
     return [with_score(chunk, score) for score, chunk in selected]
 
 
-def append_text_candidates(candidates, text_candidates, matched_hashes) -> None:
-    for rank, item in enumerate(text_candidates, start=1):
-        if item["hash"] in matched_hashes or not item["context"]:
+def append_text_candidates(candidates, text_candidates, text_rank, matched_messages) -> None:
+    for item in text_candidates:
+        # A content hash can be shared by unrelated messages in different chats.
+        if item["anchor_id"] in matched_messages or not item["context"]:
             continue
+        rank = text_rank[item["hash"]]
         context = item["context"]
         score = (1 / (60 + rank)) * recency_multiplier(context["started_at"])
         candidates.append((score, RetrievedChunk(

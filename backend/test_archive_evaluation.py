@@ -71,3 +71,11 @@ def test_folded_search_is_literal_and_author_is_server_filtered():
         assert [m.external_id for m in lookup("sykora", "pepa")] == ["case-1-0", "case-1-3"]
         assert not lookup("%") and not lookup("_")
         assert not lookup("sykora", "Mirek")
+
+
+@pytest.mark.skipif(not os.getenv("POSTGRES_TEST_DSN"), reason="PostgreSQL required")
+@pytest.mark.parametrize("with_vector", [False, True])
+def test_identical_confirmations_on_different_dates_are_separate_events(with_vector):
+    from benchmarks.chronology import repeated_coverage
+
+    assert repeated_coverage(os.environ["POSTGRES_TEST_DSN"], with_vector) == 1

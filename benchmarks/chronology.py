@@ -57,5 +57,45 @@ def coverage(dsn):
                     for chunk in chunks}) / 8
 
 
+def insert_confirmations(connection, with_vector):
+    connection.execute("""INSERT INTO message_contents(content_hash,content,occurrence_count)
+        VALUES ('repeated','Potvrzuji rezervaci.',10)""")
+    connection.execute("""INSERT INTO source_messages
+        (external_id,message_order,author,sent_at,source_type,conversation_id,content_hash)
+        SELECT 'repeat-'||n,n,'Eva','2025-01-01 08:00Z'::timestamptz+
+          (n-1)*interval '1 day',CASE WHEN n=0 THEN 'discord' ELSE 'whatsapp' END,
+          'team','repeated' FROM generate_series(0,9) n""")
+    if with_vector:
+        connection.execute("""INSERT INTO rag_chunks
+            (embedding_index_id,id,content,authors,source_message_ids,channel,started_at,
+             ended_at,embedding_model,embedding,metadata)
+            SELECT 'default-openai','indexed',c.content,ARRAY[author],ARRAY[external_id],
+              conversation_id,sent_at,sent_at,'fixture','[1,0,0]',
+              jsonb_build_object('source_type',source_type,'conversation_id',conversation_id)
+            FROM source_messages JOIN message_contents c USING(content_hash)
+            WHERE external_id='repeat-1'""")
+        connection.execute("""INSERT INTO rag_chunk_messages
+            (embedding_index_id,chunk_id,message_id,position)
+            VALUES ('default-openai','indexed','repeat-1',0)""")
+
+
+def repeated_coverage(dsn, with_vector):
+    with archive(dsn) as hybrid:
+        with hybrid.retrieval._connect() as connection:
+            insert_confirmations(connection, with_vector)
+        interval = resolve_archive_time_range(date(2025, 1, 1), date(2025, 1, 8), "UTC")
+        chunks = hybrid.search_hybrid(
+            "potvrzuji", [1., 0., 0.], 8, ChatScope(source_type="whatsapp", conversation_id="team"),
+            time_range=interval,
+        )
+        expected = {f"repeat-{n}" for n in range(1, 9)}
+        found = [key for chunk in chunks for key in chunk.source_message_ids]
+        assert set(found) <= expected and len(found) == len(set(found))
+        return len(found) / len(expected)
+
+
 if __name__ == "__main__":
-    print({"covered_days_fraction": coverage(os.environ["POSTGRES_TEST_DSN"])})
+    dsn = os.environ["POSTGRES_TEST_DSN"]
+    print({"covered_days_fraction": coverage(dsn),
+           "identical_text": repeated_coverage(dsn, False),
+           "identical_text_with_vector": repeated_coverage(dsn, True)})

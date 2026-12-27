@@ -130,8 +130,8 @@ def test_reciprocal_rank_fusion_combines_matches_and_keeps_text_only_context() -
     )]
     text_rows = [("hash-1", 1.0), ("hash-2", 0.5)]
     text_candidates = [
-        {"hash": "hash-1", "context": {"content": "duplicate"}},
-        {"hash": "hash-2", "context": {
+        {"hash": "hash-1", "anchor_id": "1", "context": {"content": "duplicate"}},
+        {"hash": "hash-2", "anchor_id": "2", "context": {
             "content": "text context", "authors": ["Bob"], "channel": "general",
             "started_at": None, "source_message_ids": ["2"], "channel_id": "20",
             "guild_id": "10", "source_type": "discord", "conversation_id": "20",

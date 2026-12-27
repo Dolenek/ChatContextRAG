@@ -29,7 +29,8 @@ def candidates(statement, parameters, interval, score, identity):
         for index in range(len(ranges))
     ]
     combined = " UNION ALL ".join(branches)
-    # A vector spanning multiple windows can be retrieved more than once.
+    # A vector can span windows. Text occurrences belong to a single window,
+    # even when the exact same text was also posted in other windows.
     query = f"""WITH unique_hits AS (
         SELECT DISTINCT ON ({identity}) * FROM ({combined}) raw
         ORDER BY {identity},bucket
@@ -59,16 +60,14 @@ def group_contexts(rows):
     by_anchor = defaultdict(list)
     for digest, rank, anchor, *message in rows:
         by_anchor[digest, rank, anchor].append(message)
-    groups = {}
+    hits = {}
+    expanded = []
     for (digest, rank, anchor), messages in by_anchor.items():
         context = render_context(messages, anchor)
-        if not context["content"]:
-            continue
-        if digest not in groups or len(context["content"]) > len(groups[digest][1]["content"]):
-            groups[digest] = (rank, context)
-    hits = [(digest, rank) for digest, (rank, _) in groups.items()]
-    expanded = [{"hash": digest, "context": groups[digest][1]} for digest, _ in hits]
-    return hits, expanded
+        if context["content"]:
+            hits[digest] = rank
+            expanded.append({"hash": digest, "anchor_id": anchor, "context": context})
+    return list(hits.items()), expanded
 
 
 def search_candidates(connection, query, embedding, scope, interval, index_id, dimensions):
@@ -80,7 +79,7 @@ def search_candidates(connection, query, embedding, scope, interval, index_id, d
     vector_rows = connection.execute(vectors, args).fetchall()
     text, args = candidates(
         fulltext_sql(), lambda window: fulltext_parameters(query, scope, window),
-        interval, "rank", "content_hash",
+        interval, "rank", "content_hash,latest_id",
     )
     bounds = (interval.start_at, interval.end_at) if interval else (None, None)
     rows = connection.execute(expanded_text_query(text), (*args, *bounds)).fetchall()
