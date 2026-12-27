@@ -6,9 +6,10 @@ on the next start. Narrow windows and the local Discord scanner use a temporary 
 layout without overwriting that preference.
 
 **New chat** retains the selected source and model, then chooses Adaptive only
-when that model enables archive tools. Adaptive requests have a 120-second
-backend deadline and a 130-second Electron/web streaming timeout. Ordinary API
-requests retain the shared 30-second timeout. Select **Hloubková analýza**
+when that model enables archive tools. The desktop client uses a 30-second
+default timeout. Both streaming chat modes have
+[longer deadlines](chat-retrieval.md#provider-protocols-and-limits).
+Select **Hloubková analýza**
 for [deep event reconstruction](chat-retrieval.md#deep-event-reconstruction).
 Use the stop button to interrupt either streaming mode.
 
