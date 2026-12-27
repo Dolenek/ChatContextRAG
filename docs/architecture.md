@@ -170,33 +170,11 @@ mappings are normalized PostgreSQL records outside the raw-archive migration.
 The complete behavior and API boundary are canonical in
 [Discord bot](discord-bot.md).
 
-The WhatsApp connector imports local UTF-8 `.txt` or `.zip` exports. It supports
-the common bracketed iOS and dashed Android formats, Czech and English date
-ordering, 12/24-hour time, multiline messages, system events, and textual media
-placeholders. The selected text entry is capped at 50 MiB and suspicious ZIP
-compression ratios are rejected. Binary media, OCR, and audio transcription are
-not processed.
-
-WhatsApp exports do not contain a stable public message ID. The importer derives
-a deterministic `waexp:` ID from the selected conversation, raw timestamp,
-author, normalized content, and identical-message ordinal. Re-importing the same
-export is idempotent. An edited export entry can appear as a new message because
-there is no reliable source identity with which to match the edit.
-
-Preview and import run in worker threads. Preview retains counts and five
-samples. Import validates the decoded export before creating a session, then
-replays it in batches of at most 400. An ordered export needs duplicate counters
-only for the current second. Unsorted exports retain counters for earlier times
-so non-contiguous duplicates still have distinct IDs. Source order uses UTC
-seconds times one billion plus the within-second position. The connector
-supplies this position explicitly, including zero. A changed order or timezone
-updates existing rows and makes them eligible for reindexing. Identical retries
-preserve their update timestamps.
-
-Run `python -m benchmarks.whatsapp --messages 100000` to check the order and
-ID digest of a synthetic Czech export. It times the coordinator with a counting
-sink and measures peak Python allocations in a separate pass. Payload generation,
-database writes, network transfers and embedding generation are excluded.
+The [WhatsApp connector](whatsapp-import.md#source-identity-and-ordering)
+validates an entire export before writing bounded batches. An opt-in
+[progress stream](api.md#whatsapp-import-progress) samples committed counts
+from the worker thread and sends heartbeats during validation. Its memory
+usage for progress is independent of the number of batches.
 
 ## Raw storage and migration
 

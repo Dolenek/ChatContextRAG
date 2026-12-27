@@ -5,13 +5,20 @@ async function consumeNdjsonResponse(response, onRecord) {
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let pendingText = "";
-  while (true) {
-    const { done, value } = await reader.read();
-    pendingText += decoder.decode(value, { stream: !done });
-    pendingText = await consumeCompleteLines(pendingText, onRecord);
-    if (done) break;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      pendingText += decoder.decode(value, { stream: !done });
+      pendingText = await consumeCompleteLines(pendingText, onRecord);
+      if (done) break;
+    }
+    if (pendingText.trim()) await dispatchLine(pendingText, onRecord);
+  } catch (error) {
+    await reader.cancel?.().catch(() => {});
+    throw error;
+  } finally {
+    reader.releaseLock?.();
   }
-  if (pendingText.trim()) await dispatchLine(pendingText, onRecord);
 }
 
 async function consumeCompleteLines(text, onRecord) {
@@ -34,7 +41,7 @@ async function dispatchLine(line, onRecord) {
   try {
     record = JSON.parse(line);
   } catch {
-    throw Object.assign(new Error("Server vrátil neplatný chat stream."), {
+    throw Object.assign(new Error("Server vrátil neplatný záznam NDJSON."), {
       code: "MALFORMED_NDJSON",
     });
   }

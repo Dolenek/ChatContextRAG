@@ -67,23 +67,25 @@ test("backend client exposes readable response details and status codes", async 
   assert.deepEqual(await parseResponse({ text: async () => "" }), {});
 });
 
-test("backend client times out within its limit with a concrete local endpoint error", async (t) => {
-  const originalFetch = global.fetch;
-  t.after(() => { global.fetch = originalFetch; });
-  global.fetch = (_url, options) => new Promise((_resolve, reject) => {
-    options.signal.addEventListener("abort", () => reject(abortError()), { once: true });
-  });
-  const started = Date.now();
+test("backend client aborts at its exact timeout with a concrete local endpoint error", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let signal;
+  t.mock.method(global, "fetch", (_url, options) => new Promise((_resolve, reject) => {
+    signal = options.signal;
+    signal.addEventListener("abort", () => reject(abortError()), { once: true });
+  }));
 
-  await assert.rejects(
-    new BackendClient("http://127.0.0.1:8765", {}, { timeoutMs: 30 }).get("/health"),
+  const request = new BackendClient("http://127.0.0.1:8765", {}, { timeoutMs: 30 }).get("/health");
+  t.mock.timers.tick(29);
+  assert.equal(signal.aborted, false);
+  t.mock.timers.tick(1);
+  assert.equal(signal.aborted, true);
+  await assert.rejects(request,
     (error) => error.code === "BACKEND_TIMEOUT"
       && error.endpoint === "http://127.0.0.1:8765/health"
       && error.message === "Lokální API neodpovědělo do 30 ms (GET /health).",
   );
-
   assert.equal(DEFAULT_TIMEOUT_MS, 30_000);
-  assert.ok(Date.now() - started < 250);
 });
 
 test("backend client accepts caller cancellation independently of its timeout", async (t) => {

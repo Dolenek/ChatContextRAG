@@ -2,6 +2,7 @@ const DEFAULT_TIMEOUT_MS = 30_000;
 const IMPORT_TIMEOUT_MS = 295_000;
 const WHATSAPP_UPLOADS = new Set(["/imports/whatsapp", "/imports/whatsapp/preview"]);
 const { consumeNdjsonResponse } = require("./ndjson-stream");
+const { checkResult, consumeImport, IMPORT_STREAM } = require("./whatsapp-stream");
 
 class BackendClient {
   constructor(baseUrl, defaultHeaders = {}, options = {}) {
@@ -63,14 +64,21 @@ class BackendClient {
 
   async performRequest(method, path, fetchOptions, requestOptions) {
     const isUpload = method === "POST" && WHATSAPP_UPLOADS.has(path);
+    const streamImport = isUpload && path === "/imports/whatsapp"
+      && typeof requestOptions.onProgress === "function";
+    if (streamImport) fetchOptions.headers.Accept = IMPORT_STREAM;
     const timeoutMs = requestOptions.timeoutMs ?? (isUpload ? IMPORT_TIMEOUT_MS : this.timeoutMs);
     const cancellation = createCancellation(requestOptions.signal, timeoutMs);
     const endpoint = `${this.baseUrl}${path}`;
     try {
       const response = await fetch(endpoint, { ...fetchOptions, signal: cancellation.signal });
+      if (streamImport && response.ok
+        && response.headers?.get?.("content-type")?.includes(IMPORT_STREAM)) {
+        return await consumeImport(response, requestOptions.onProgress, cancellation.refresh);
+      }
       const responseBody = await parseResponse(response);
       if (!response.ok) throw responseError(response, responseBody);
-      return responseBody;
+      return streamImport ? checkResult(responseBody) : responseBody;
     } catch (error) {
       throw requestError(error, cancellation, { endpoint, method, path, timeoutMs });
     } finally {
@@ -132,6 +140,9 @@ function createCancellation(externalSignal, timeoutMs) {
   return {
     signal: controller.signal,
     timedOut: () => timedOut,
+    refresh: () => {
+      if (!controller.signal.aborted) timer.refresh();
+    },
     callerAborted: () => Boolean(externalSignal?.aborted),
     dispose: () => {
       clearTimeout(timer);

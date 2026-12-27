@@ -32,7 +32,13 @@
       request.body = JSON.stringify(options.body);
     }
     try {
-      return await readResponse(await fetch(`/api${path}`, request));
+      if (options.onProgress) headers.Accept = "application/x-ndjson";
+      const response = await fetch(`/api${path}`, request);
+      if (response.ok && options.onProgress
+        && response.headers?.get?.("content-type")?.includes("application/x-ndjson")) {
+        return await consumeResponseStream(response, options.onProgress);
+      }
+      return await readResponse(response);
     } catch (error) {
       if (error.status === 401) window.location.replace("/login");
       throw error;
@@ -84,7 +90,7 @@
         body: JSON.stringify(chatRequest(question, history, scope, selection, sessionId)),
       });
       if (!response.ok) return readResponse(response);
-      return await consumeChatStream(response, onActivity);
+      return await consumeResponseStream(response, onActivity);
     } catch (error) {
       if (cancellation.signal.reason === "timeout") {
         throw new Error(`Odpověď překročila časový limit ${timeoutMs / 1000} sekund.`);
@@ -97,7 +103,7 @@
     }
   }
 
-  async function consumeChatStream(response, onActivity) {
+  async function consumeResponseStream(response, onActivity) {
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let pending = "";
@@ -108,30 +114,30 @@
       const lines = pending.split(/\r?\n/);
       pending = lines.pop() || "";
       for (const line of lines) {
-        if (line.trim()) finalResponse = consumeChatRecord(parseChatRecord(line), onActivity)
+        if (line.trim()) finalResponse = consumeResponseRecord(parseResponseRecord(line), onActivity)
           || finalResponse;
       }
       if (done) break;
     }
-    if (pending.trim()) finalResponse = consumeChatRecord(parseChatRecord(pending), onActivity)
+    if (pending.trim()) finalResponse = consumeResponseRecord(parseResponseRecord(pending), onActivity)
       || finalResponse;
-    if (!finalResponse) throw new Error("Chat stream skončil bez finální odpovědi.");
+    if (!finalResponse) throw new Error("Spojení skončilo bez konečného výsledku.");
     return finalResponse;
   }
 
-  function parseChatRecord(line) {
+  function parseResponseRecord(line) {
     try {
       return JSON.parse(line);
     } catch {
-      throw Object.assign(new Error("Server vrátil neplatný chat stream."), {
+      throw Object.assign(new Error("Server vrátil neplatný záznam NDJSON."), {
         code: "MALFORMED_NDJSON",
       });
     }
   }
 
-  function consumeChatRecord(record, onActivity) {
+  function consumeResponseRecord(record, onActivity) {
     if (record.type === "error") {
-      throw Object.assign(new Error(record.detail || "Adaptivní chat selhal."), {
+      throw Object.assign(new Error(record.detail || "Požadavek selhal."), {
         code: record.code,
       });
     }
@@ -175,14 +181,19 @@
     });
   }
 
-  async function sendWhatsApp(path, options = {}) {
+  async function sendWhatsApp(path, options = {}, onProgress) {
     if (!selectedWhatsAppFile) throw new Error("Nejdřív vyberte WhatsApp export.");
     const form = new FormData();
     form.append("export_file", selectedWhatsAppFile, selectedWhatsAppFile.name);
     Object.entries(options).forEach(([key, value]) => {
       if (value !== null && value !== undefined && value !== "") form.append(key, String(value));
     });
-    return api(path, { method: "POST", body: form });
+    const result = await api(path, { method: "POST", body: form, onProgress });
+    if (onProgress && (result?.conversation_id !== options.conversation_id
+      || !Number.isSafeInteger(result.imported_count) || !Number.isSafeInteger(result.duplicate_count))) {
+      throw new Error("Import WhatsApp skončil bez platného výsledku.");
+    }
+    return result;
   }
 
   async function inviteDiscordBot() {
@@ -296,7 +307,8 @@
     onDiscordBotProgress: (callback) => subscribe("discord-bot", callback),
     selectWhatsAppExport,
     previewWhatsAppExport: (options) => sendWhatsApp("/imports/whatsapp/preview", options),
-    importWhatsAppExport: (options) => sendWhatsApp("/imports/whatsapp", options),
+    importWhatsAppExport: (options, onProgress = () => {}) =>
+      sendWhatsApp("/imports/whatsapp", options, onProgress),
     getWhatsAppConversations: () => api("/whatsapp/conversations"),
     getSettings: () => api("/settings"),
     saveProvider: (profile) => api("/settings/providers", { method: "POST", body: profile }),

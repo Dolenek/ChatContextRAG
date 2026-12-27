@@ -11,12 +11,14 @@ class WhatsAppInputFactory:
     conversation_id: str
     conversation_label: str
 
-    def validate_export(self, messages) -> tuple[int, bool]:
+    def validate_export(self, messages, progress=None) -> tuple[int, bool]:
         """Preflight every row before creating a session, without retaining inputs."""
         previous = -1
         number = 0
         ordered = True
         for number, message in enumerate(messages, 1):
+            if progress and number % 400 == 0:
+                progress(0, None)
             seconds = int(message.timestamp.timestamp())
             ordered = ordered and seconds >= previous
             previous = seconds
