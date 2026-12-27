@@ -40,6 +40,8 @@ WHERE indexrelid IN (to_regclass('source_messages_time'),
 If a concurrent build fails, inspect the index before dropping and retrying.
 To remove the chronological index use
 `DROP INDEX CONCURRENTLY IF EXISTS source_messages_time` outside a transaction.
-The API falls back to the full match query. See
+The API falls back to the full match query. Drop the timestamp index before
+switching to an API without the bounded occurrence lookup. For rare or absent
+terms PostgreSQL can otherwise scan the entire archive in timestamp order. See
 [retrieval](chat-retrieval.md#adaptive-retrieval) for ordering and
 [evaluation](evaluation.md#global-first-and-last-occurrences) for benchmarking.
