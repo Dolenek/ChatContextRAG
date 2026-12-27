@@ -19,7 +19,7 @@ def fuse_candidates(vector_rows, text_rows, text_candidates, limit, time_range=N
         candidates, text_candidates, matched_hashes,
     )
     candidates.sort(key=lambda item: item[0], reverse=True)
-    selected = temporal_selection(candidates, limit, time_range)
+    selected = temporal_selection(diversify(candidates), limit, time_range)
     return [with_score(chunk, score) for score, chunk in selected]
 
 
@@ -37,6 +37,31 @@ def append_text_candidates(candidates, text_candidates, matched_hashes) -> None:
             source_type=context["source_type"], conversation_id=context["conversation_id"],
             score_kind="rrf",
         )))
+
+
+def diversify(candidates):
+    """Defer overlapping neighborhoods and omit windows with no novel messages."""
+    selected, deferred = [], []
+    seen = set()
+    for candidate in candidates:
+        chunk = candidate[1]
+        keys = {(chunk.source_type, chunk.conversation_id, key)
+                for key in chunk.source_message_ids}
+        if keys and keys <= seen:
+            continue
+        if keys and len(keys & seen) * 2 >= len(keys):
+            deferred.append(candidate)
+        else:
+            selected.append(candidate)
+            seen.update(keys)
+    for candidate in deferred:
+        chunk = candidate[1]
+        keys = {(chunk.source_type, chunk.conversation_id, key)
+                for key in chunk.source_message_ids}
+        if keys - seen:
+            selected.append(candidate)
+            seen.update(keys)
+    return selected
 
 
 def temporal_selection(candidates, limit, time_range):

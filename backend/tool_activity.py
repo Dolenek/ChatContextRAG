@@ -51,7 +51,7 @@ class ToolActivityRecorder:
         activity = ChatToolActivity(
             sequence=len(self.activities) + 1,
             tool_name="search_text_occurrences", status="running",
-            patterns=arguments.patterns, match_mode=arguments.match_mode,
+            patterns=arguments.patterns, match_mode=arguments.match_mode, author=arguments.author,
             operator=arguments.operator, sort=arguments.sort, limit=arguments.limit,
             date_from=time_range.date_from if time_range else None,
             date_to=time_range.date_to if time_range else None,

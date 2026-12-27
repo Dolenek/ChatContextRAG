@@ -33,11 +33,13 @@ def test_synthetic_archive_ground_truth_and_metrics():
 def fixture_search(dsn):
     schema = sql.Identifier("evaluation_" + uuid.uuid4().hex)
     with psycopg.connect(dsn) as connection:
+        connection.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public")
         connection.execute(sql.SQL("CREATE SCHEMA {}").format(schema))
         connection.execute(sql.SQL("SET LOCAL search_path={}").format(schema))
         for statement in _message_schema_statements():
             connection.execute(statement)
         insert_fixtures(connection)
+        connection.execute(sql.SQL("SET LOCAL search_path={},public").format(schema))
         yield PostgresArchiveTextSearch(lambda: None, lambda: nullcontext(connection))
         connection.rollback()
 
@@ -48,5 +50,24 @@ def test_czech_archive_retrieval_quality_floor():
     with fixture_search(os.environ["POSTGRES_TEST_DSN"]) as search:
         results = [search_case(search, case) for case in cases]
     scores = evaluate(cases, results)
-    assert scores["recall_at_k"] >= .88 and scores["mrr"] >= .88
+    assert scores["recall_at_k"] == scores["mrr"] == 1
     assert scores["correct_empty"] == scores["complete_multimessage"] == 1
+
+
+@pytest.mark.skipif(not os.getenv("POSTGRES_TEST_DSN"), reason="PostgreSQL required")
+def test_dense_proposals_do_not_hide_later_decisions():
+    from benchmarks.chronology import coverage
+
+    assert coverage(os.environ["POSTGRES_TEST_DSN"]) == 1
+
+
+@pytest.mark.skipif(not os.getenv("POSTGRES_TEST_DSN"), reason="PostgreSQL required")
+def test_folded_search_is_literal_and_author_is_server_filtered():
+    with fixture_search(os.environ["POSTGRES_TEST_DSN"]) as search:
+        def lookup(term, author=None, mode="folded"):
+            return search.search([term], mode, "all", "oldest", 20, author=author).messages
+
+        assert not lookup("sykora", mode="whole_term")
+        assert [m.external_id for m in lookup("sykora", "pepa")] == ["case-1-0", "case-1-3"]
+        assert not lookup("%") and not lookup("_")
+        assert not lookup("sykora", "Mirek")

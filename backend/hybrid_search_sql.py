@@ -61,7 +61,7 @@ def fulltext_sql() -> str:
                       AND (%s::text IS NULL OR m.conversation_id=%s)
                       AND (%s::timestamptz IS NULL OR m.sent_at>=%s)
                       AND (%s::timestamptz IS NULL OR m.sent_at<%s))
-        ORDER BY rank DESC LIMIT %s"""
+        ORDER BY rank DESC,c.content_hash LIMIT %s"""
 
 
 def vector_parameters(
@@ -94,20 +94,17 @@ def fulltext_parameters(
     return query, *filters, *filters, query, *filters, 32
 
 
-def expand_text_hit(connection, row, time_range) -> dict:
-    anchor_ids = list(dict.fromkeys(anchor for anchor in (row[2], row[3]) if anchor))
-    contexts = [neighbor_context(connection, anchor, time_range) for anchor in anchor_ids]
-    context = max(contexts, key=lambda item: len(item["content"]), default=None)
-    return {"hash": row[0], "rank": float(row[1]), "context": context}
-
-
 def neighbor_context(connection, anchor_id: str, time_range=None) -> dict:
     rows = connection.execute(neighbor_query(), (
         time_range.start_at if time_range else None,
         time_range.end_at if time_range else None,
         anchor_id,
     )).fetchall()
-    if not rows:
+    return render_context(rows, anchor_id)
+
+
+def render_context(rows, anchor_id):
+    if not any(row[4] == anchor_id for row in rows):
         return {"content": "", "authors": [], "channel": None, "started_at": None}
     filtered = apply_time_gap(rows, anchor_id)
     content = "\n".join(
@@ -123,33 +120,37 @@ def neighbor_context(connection, anchor_id: str, time_range=None) -> dict:
     }
 
 
+def nearby_sql():
+    # Keep the ordered limit inside each lateral probe, before fetching message text.
+    return """CROSS JOIN LATERAL (
+          (SELECT m.* FROM source_messages m
+           WHERE (m.source_type,m.conversation_id)=(a.source_type,a.conversation_id)
+             AND (m.message_order,m.external_id)<=(a.message_order,a.external_id)
+             AND (a.range_start IS NULL OR m.sent_at>=a.range_start)
+             AND (a.range_end IS NULL OR m.sent_at<a.range_end)
+           ORDER BY m.message_order DESC,m.external_id DESC LIMIT 5)
+          UNION ALL
+          (SELECT m.* FROM source_messages m
+           WHERE (m.source_type,m.conversation_id)=(a.source_type,a.conversation_id)
+             AND (m.message_order,m.external_id)>(a.message_order,a.external_id)
+             AND (a.range_start IS NULL OR m.sent_at>=a.range_start)
+             AND (a.range_end IS NULL OR m.sent_at<a.range_end)
+           ORDER BY m.message_order,m.external_id LIMIT 4)
+        ) AS n
+        JOIN message_contents c ON c.content_hash=n.content_hash"""
+
+
+NEIGHBOR_FIELDS = """n.author,c.content,n.sent_at,COALESCE(n.conversation_label,n.channel),
+                  n.external_id,n.channel_id,n.guild_id,n.source_type,n.conversation_id"""
+
+
 def neighbor_query() -> str:
-    return """WITH anchor AS (
-             SELECT source_type,conversation_id,message_order,sent_at,
-                    %s::timestamptz range_start,%s::timestamptz range_end
-             FROM source_messages WHERE external_id=%s),
-           nearby AS (
-             (SELECT m.*,c.content FROM source_messages m
-              JOIN message_contents c USING(content_hash),anchor a
-              WHERE m.source_type=a.source_type
-                AND m.conversation_id=a.conversation_id
-                AND m.message_order<=a.message_order
-                AND (a.range_start IS NULL OR m.sent_at>=a.range_start)
-                AND (a.range_end IS NULL OR m.sent_at<a.range_end)
-              ORDER BY m.message_order DESC LIMIT 5)
-             UNION
-             (SELECT m.*,c.content FROM source_messages m
-              JOIN message_contents c USING(content_hash),anchor a
-              WHERE m.source_type=a.source_type
-                AND m.conversation_id=a.conversation_id
-                AND m.message_order>a.message_order
-                AND (a.range_start IS NULL OR m.sent_at>=a.range_start)
-                AND (a.range_end IS NULL OR m.sent_at<a.range_end)
-              ORDER BY m.message_order LIMIT 4))
-           SELECT author,content,sent_at,COALESCE(conversation_label,channel),
-                  external_id,channel_id,guild_id,source_type,conversation_id
-           FROM nearby
-           ORDER BY message_order LIMIT 12"""
+    return f"""WITH anchor AS (
+        SELECT source_type,conversation_id,message_order,external_id,
+               %s::timestamptz range_start,%s::timestamptz range_end
+        FROM source_messages WHERE external_id=%s)
+        SELECT {NEIGHBOR_FIELDS} FROM anchor a {nearby_sql()}
+        ORDER BY n.message_order,n.external_id"""
 
 
 def apply_time_gap(rows: list, anchor_id: str) -> list:

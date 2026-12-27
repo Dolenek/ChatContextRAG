@@ -20,7 +20,8 @@ class SearchArchiveArguments(BaseModel):
 
 class SearchTextArguments(BaseModel):
     patterns: List[str] = Field(min_length=1, max_length=8)
-    match_mode: Literal["whole_term", "term_prefix", "token_phrase"]
+    match_mode: Literal["whole_term", "term_prefix", "token_phrase", "folded", "fuzzy"]
+    author: Optional[str] = Field(default=None, min_length=1, max_length=200)
     operator: Literal["all", "any"]
     sort: Literal["oldest", "newest"]
     limit: int = Field(ge=1, le=20)
@@ -80,7 +81,9 @@ TEXT_SEARCH_TOOL = AgentTool(
     description=(
         "Find direct text occurrences in canonical raw messages. Choose whole_term for "
         "complete tokens, term_prefix for inflected suffixes, or token_phrase for adjacent "
-        "tokens. Use oldest/newest for chronology. Scope and timezone are server-owned."
+        "tokens. Use folded for Czech accent-insensitive substrings, fuzzy for possible "
+        "typos. Approximate hits cannot prove an exact occurrence. Use author for an exact "
+        "display name or null. Use oldest/newest for chronology. Scope is server-owned."
     ),
     parameters={
         "type": "object", "additionalProperties": False,
@@ -91,8 +94,9 @@ TEXT_SEARCH_TOOL = AgentTool(
             },
             "match_mode": {
                 "type": "string",
-                "enum": ["whole_term", "term_prefix", "token_phrase"],
+                "enum": ["whole_term", "term_prefix", "token_phrase", "folded", "fuzzy"],
             },
+            "author": {"type": ["string", "null"]},
             "operator": {"type": "string", "enum": ["all", "any"]},
             "sort": {"type": "string", "enum": ["oldest", "newest"]},
             "limit": {"type": "integer", "minimum": 1, "maximum": 20},
@@ -100,7 +104,7 @@ TEXT_SEARCH_TOOL = AgentTool(
             "date_to": {"type": ["string", "null"], "format": "date"},
         },
         "required": [
-            "patterns", "match_mode", "operator", "sort", "limit",
+            "patterns", "match_mode", "author", "operator", "sort", "limit",
             "date_from", "date_to",
         ],
     },

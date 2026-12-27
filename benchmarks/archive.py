@@ -10,6 +10,7 @@ import tracemalloc
 import psycopg
 from psycopg.conninfo import make_conninfo
 
+from backend.czech_search import index_sql
 from backend.archive_text_search import PostgresArchiveTextSearch
 from backend.hybrid_repository import PostgresHybridRepository
 from backend.raw_message_writer import RawMessageWriter
@@ -23,6 +24,7 @@ def connect_benchmark():
         if not connection.info.dbname.endswith("_bench"):
             raise ValueError("Use a dedicated database ending in _bench")
         connection.execute("CREATE EXTENSION IF NOT EXISTS vector")
+        connection.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public")
     return make_conninfo(dsn, options="-c search_path=archive_benchmark,public")
 
 
@@ -84,8 +86,8 @@ def grow(dsn, size):
 
 
 def search_case(search, case):
-    mode = "whole_term" if case.match == "fuzzy" else case.match
-    result = search.search(case.terms, mode, "all", case.sort, 8, case.scope)
+    result = search.search(case.terms, case.match, "all", case.sort, 8, case.scope,
+                           author=case.author)
     assert all((m.source_type, m.conversation_id) ==
                (case.scope.source_type, case.scope.conversation_id) for m in result.messages)
     return [m.external_id for m in result.messages]
@@ -144,6 +146,7 @@ def measure(dsn, size, repeats):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--initialize", action="store_true")
+    parser.add_argument("--index-fuzzy", action="store_true")
     parser.add_argument("--sizes", type=int, nargs="+", default=[100_000])
     parser.add_argument("--repeats", type=int, default=20)
     args = parser.parse_args()
@@ -154,6 +157,9 @@ def main():
         initialize(dsn)
     for size in args.sizes:
         grow(dsn, size)
+        if args.index_fuzzy:
+            with psycopg.connect(dsn) as connection:
+                connection.execute(index_sql(concurrent=False))
         print(json.dumps(measure(dsn, size, args.repeats)), flush=True)
 
 

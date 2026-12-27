@@ -106,9 +106,10 @@ class ChatToolActivity(BaseModel):
     tool_name: ToolName
     status: ToolActivityStatus
     query: Optional[str] = Field(default=None, max_length=1000)
+    author: Optional[str] = Field(default=None, max_length=200)
     patterns: Optional[List[str]] = Field(default=None, max_length=8)
     match_mode: Optional[Literal[
-        "whole_term", "term_prefix", "token_phrase",
+        "whole_term", "term_prefix", "token_phrase", "folded", "fuzzy",
     ]] = None
     operator: Optional[Literal["all", "any"]] = None
     sort: Optional[Literal["oldest", "newest"]] = None

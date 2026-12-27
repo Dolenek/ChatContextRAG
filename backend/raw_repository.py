@@ -180,6 +180,7 @@ class PostgresRawMessageRepository(RawRepositoryJobOperations):
             with psycopg.connect(self.database_dsn) as connection:
                 connection.execute("SELECT pg_advisory_xact_lock(1812199000)")
                 connection.execute("CREATE EXTENSION IF NOT EXISTS vector")
+                connection.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public")
                 for statement in statements:
                     connection.execute(statement)
         except psycopg.Error as error:

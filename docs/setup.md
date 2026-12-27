@@ -368,3 +368,19 @@ The standard suite uses fakes for paid or machine-specific integrations. The
 PostgreSQL integration commands above cover the database behavior that requires
 a real service; provider billing and live Discord behavior remain external
 verification boundaries.
+
+### Large archive search
+
+The API initializes PostgreSQL's trusted pg_trgm extension in the public schema
+for typo-tolerant search. If the application role cannot create extensions,
+have the database owner install vector and pg_trgm before startup. The supplied
+pgvector image includes both extensions.
+
+For large archives run `python -m backend.czech_search` with the application's
+`POSTGRES_DSN` in the environment after schema initialization. It builds the
+optional expression GIN index concurrently. Allow disk space and time for a
+scan of distinct texts. Exact token searches continue to use the regular text
+index. Missing trigram indexes can cause broad approximate searches to hit
+the statement timeout. Inspect interrupted builds in pg_index. To roll back
+the optional index, run `DROP INDEX CONCURRENTLY IF EXISTS message_contents_fuzzy_gin`
+outside a transaction. Keep shared extensions installed.
