@@ -231,7 +231,7 @@ class RecordingConnection:
         self.statements.append((statement, parameters))
         if "to_regclass" in statement:
             return QueryResult(("rag_staged_chunks",))
-        if statement.lstrip().startswith("UPDATE indexing_jobs") and "RETURNING id" in statement:
+        if statement.lstrip().startswith("UPDATE indexing_jobs") and "RETURNING " in statement:
             return QueryResult(self.update_row)
         if "SELECT status FROM indexing_jobs" in statement:
             return QueryResult(("running",))
@@ -239,7 +239,7 @@ class RecordingConnection:
 
 
 def test_owned_failure_cleans_staging_and_releases_the_lease() -> None:
-    connection = RecordingConnection(update_row=("job-1",))
+    connection = RecordingConnection(update_row=("index-1",))
     repository = PostgresIndexingJobRepository(lambda: None, lambda: connection)
 
     repository.fail("job-1", "worker-1", "embedding failed")
@@ -248,6 +248,8 @@ def test_owned_failure_cleans_staging_and_releases_the_lease() -> None:
     assert "status='running'" in update_sql
     assert "worker_id=%s" in update_sql
     assert "lease_expires_at=NULL" in update_sql
+    assert "RETURNING embedding_index_id" in update_sql
+    assert connection.statements[-1][1] == ("embedding failed", "index-1")
     assert any("DELETE FROM rag_staged_chunks" in item[0] for item in connection.statements)
 
 
@@ -258,6 +260,7 @@ def test_stale_worker_failure_cannot_clear_new_owner_staging() -> None:
     repository.fail("job-1", "stale-worker", "late failure")
 
     assert not any("DELETE FROM rag_staged_chunks" in item[0] for item in connection.statements)
+    assert not any("UPDATE embedding_indexes" in item[0] for item in connection.statements)
 
 
 def test_cancellation_and_staging_cleanup_share_one_transaction() -> None:
@@ -281,6 +284,7 @@ def test_retry_rejects_a_running_job_without_clearing_its_staging() -> None:
     retry_sql = connection.statements[0][0]
     assert "finished_at<=transaction_timestamp()" in retry_sql
     assert not any("DELETE FROM rag_staged_chunks" in item[0] for item in connection.statements)
+    assert not any("UPDATE embedding_indexes" in item[0] for item in connection.statements)
 
 
 def test_session_write_locks_the_session_until_messages_are_linked() -> None:

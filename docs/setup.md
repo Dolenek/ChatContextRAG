@@ -303,8 +303,11 @@ compression ratios are rejected.
 
 ## Indexing and chat
 
-Every completed connector session creates a durable job for each ready embedding
-index with auto-sync enabled. The database
+A completed connector session queues each ready auto-sync index with a configured
+provider. Imports without an embedding provider remain in the archive. Configure
+the provider and run **Sync** to pick up pending messages. Existing queued jobs
+wait for provider configuration to return. Retrying a rebuild covers the current
+archive and may incur embedding costs for every message. The database
 overview shows raw, duplicate, indexed, and pending counts plus recent job state.
 Its full dashboard also groups conversation, author, and embedding-model counts
 and keeps the paginated stored-chunk detail below the summary cards.

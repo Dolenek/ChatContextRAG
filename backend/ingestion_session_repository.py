@@ -14,9 +14,13 @@ LOGGER = logging.getLogger(__name__)
 
 
 class PostgresIngestionSessionRepository:
-    def __init__(self, ensure_schema: Callable[[], None], connect: Callable) -> None:
+    def __init__(
+        self, ensure_schema: Callable[[], None], connect: Callable,
+        available_providers: Callable[[], list[str]] | None = None,
+    ) -> None:
         self.ensure_schema = ensure_schema
         self.connect = connect
+        self.available_providers = available_providers
 
     def finish_session(
         self, session_id: str, reason: str, queue_indexing: bool = True,
@@ -65,13 +69,14 @@ class PostgresIngestionSessionRepository:
 
     def _queue_session_jobs(self, connection, session_id: str, total: int) -> List[str]:
         index_rows = connection.execute(
-            """SELECT idx.id FROM embedding_indexes idx
+            """SELECT idx.id,idx.provider_id FROM embedding_indexes idx
                LEFT JOIN rag_application_settings settings ON settings.id=1
                WHERE idx.status='ready' AND idx.auto_sync
                ORDER BY (idx.id=settings.active_embedding_index_id) DESC,idx.created_at"""
         ).fetchall()
+        available = self.available_providers() if self.available_providers else None
         return [self._queue_session_job(connection, session_id, row[0], total)
-                for row in index_rows]
+                for row in index_rows if available is None or row[1] in available]
 
     @staticmethod
     def _queue_session_job(connection, session_id: str, index_id: str, total: int) -> str:

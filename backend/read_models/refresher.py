@@ -148,8 +148,10 @@ class PostgresReadModelRefresher:
             return
         counts = connection.execute("""SELECT
             (SELECT COUNT(*) FROM rag_chunks WHERE embedding_index_id=%s),
-            (SELECT COUNT(DISTINCT message_id) FROM rag_chunk_messages
-             WHERE embedding_index_id=%s),
+            (SELECT COUNT(DISTINCT link.message_id) FROM rag_chunk_messages link
+             JOIN source_messages source ON source.external_id=link.message_id
+             WHERE link.embedding_index_id=%s AND
+               (link.source_updated_at IS NULL OR link.source_updated_at=source.updated_at)),
             COALESCE((SELECT raw_message_count FROM workspace_read_summary WHERE id=1),
                      (SELECT COUNT(*) FROM source_messages))""",
             (index_id, index_id),

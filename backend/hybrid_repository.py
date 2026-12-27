@@ -98,6 +98,10 @@ class PostgresHybridRepository:
                 connection.execute(self._create_chunks_sql())
                 connection.execute(self._create_links_sql())
                 self._migrate_legacy_schema(connection)
+                connection.execute(
+                    "ALTER TABLE rag_chunk_messages ADD COLUMN IF NOT EXISTS "
+                    "source_updated_at TIMESTAMPTZ"
+                )
                 self._copy_legacy_chunks(connection)
                 self._reset_legacy_staging(connection)
                 connection.execute(self.staging.create_schema_sql())

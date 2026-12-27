@@ -172,6 +172,8 @@ def _job_schema_statements() -> List[str]:
             job_id TEXT REFERENCES indexing_jobs(id) ON DELETE CASCADE,
             message_id TEXT REFERENCES source_messages(external_id) ON DELETE CASCADE,
             PRIMARY KEY(job_id,message_id))""",
+        """ALTER TABLE indexing_job_messages
+            ADD COLUMN IF NOT EXISTS source_updated_at TIMESTAMPTZ""",
         """CREATE INDEX IF NOT EXISTS indexing_job_messages_message
             ON indexing_job_messages(message_id,job_id)""",
     ]

@@ -238,10 +238,12 @@ Missing ingestion sessions are a distinct domain error; see the
 [API error contract](api.md).
 
 Indexing is deliberately decoupled from collection. Closing an ingestion session
-queues a durable job for every ready embedding index whose auto-sync switch is
-enabled. The single background worker resolves the provider, model, and dimension
+queues a durable job for every ready embedding index with auto-sync enabled and
+a configured provider. The background worker resolves the provider, model, and dimension
 from each job and streams its snapshot in chronological order. Jobs use renewable
-leases so an abandoned job can be claimed after its lease expires. Completing a
+leases so an abandoned job can be claimed after its lease expires. Workers
+serialize jobs for the same embedding index and may process other indexes in
+parallel. Provider availability is checked before claiming queued work. Completing a
 normal ready-index job never creates another maintenance job. Finishing an
 initial build may create one catch-up job for messages accepted while the index
 was building, and the database permits only one queued or running catch-up per
@@ -257,7 +259,9 @@ source message links.
 Embedding batches contain at most 64 chunks. New vectors and normalized source
 links are written into job-scoped staging tables. Existing searchable chunks
 remain untouched until every embedding succeeds. The final replacement, link
-update, and job completion occur in one transaction. Failed or cancelled jobs do
+update, job completion, index readiness and any initial catch-up queue entry
+commit in one transaction. A worker can record failure only while it owns
+the running job. Failed or cancelled jobs do
 not expose a partial generation. Incremental publication removes only existing
 chunks represented by the job snapshot, never every chunk touched by the wider
 ingestion session.
@@ -265,14 +269,20 @@ ingestion session.
 Repeated ingestion preserves a raw message's `updated_at` when its content and
 source metadata are unchanged. Incremental job snapshots therefore embed only
 new or changed messages plus the existing neighboring chunks needed to keep
-chunk boundaries coherent.
+chunk boundaries coherent. Each job membership and published source link carries
+a nullable `source_updated_at` copied at snapshot time. An edit that arrives while
+embeddings are in flight stays eligible for the next job. Legacy links without a
+version retain the chunk publication time check during incremental indexing.
 
 `embedding_indexes` stores immutable provider/model/dimension identity and
 lifecycle state. Chunks, source links, staging rows, and jobs carry an
 `embedding_index_id`, so identical chunk IDs can coexist in different vector
 spaces. Embeddings use an unbounded `halfvec` column; every configuration gets
 its own dimension cast and partial HNSW index. A rebuild keeps the published
-generation searchable until its complete staged generation commits.
+generation searchable until its complete staged generation commits. Each
+rebuild attempt takes a fresh snapshot of the full archive, including unchanged
+messages and additions since the original request. The transaction rejects
+an empty snapshot or missing staged links before replacing a generation.
 Filtered HNSW retrieval uses strict iterative scanning so source and calendar
 constraints do not exhaust the initial approximate candidate window.
 

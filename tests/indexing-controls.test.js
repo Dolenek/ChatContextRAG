@@ -3,81 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-
-class FakeElement {
-  constructor() {
-    this.children = [];
-    this.dataset = {};
-    this.disabled = false;
-    this.style = {};
-    this.attributes = {};
-    this.textContent = "";
-    this.listeners = {};
-    this.classList = { contains: () => false, add: () => {}, remove: () => {} };
-  }
-
-  append(...children) {
-    this.children.push(...children);
-  }
-
-  replaceChildren(...children) {
-    this.children = children;
-  }
-
-  addEventListener(name, callback) {
-    this.listeners[name] = callback;
-  }
-
-  setAttribute(name, value) {
-    this.attributes[name] = value;
-  }
-
-  getAttribute(name) {
-    return this.attributes[name] ?? null;
-  }
-
-  removeAttribute(name) {
-    delete this.attributes[name];
-  }
-}
-
-function loadControls(jobResponse = null) {
-  const elements = new Map([
-    ["#indexing-jobs", new FakeElement()],
-    ["#index-pending-button", new FakeElement()],
-    ["#overview-screen", new FakeElement()],
-  ]);
-  const scheduledCallbacks = [];
-  const documentListeners = {};
-  const document = {
-    hidden: false,
-    createElement: () => new FakeElement(),
-    querySelector: (selector) => elements.get(selector),
-    addEventListener: (name, callback) => { documentListeners[name] = callback; },
-  };
-  const context = {
-    window: {
-      chatContext: {
-        getActiveIndexingJobs: async () => typeof jobResponse === "function"
-          ? jobResponse() : jobResponse,
-      },
-      clearTimeout: () => {},
-      setTimeout: (callback) => {
-        scheduledCallbacks.push(callback);
-        return scheduledCallbacks.length;
-      },
-    },
-    document,
-  };
-  const source = fs.readFileSync(
-    path.join(__dirname, "..", "renderer", "indexing-controls.js"), "utf8",
-  );
-  vm.runInNewContext(source, context);
-  return {
-    controls: context.window.indexingControls, document, documentListeners,
-    elements, scheduledCallbacks,
-  };
-}
+const { FakeElement, loadControls } = require("./fixtures/indexing-controls");
 
 test("pending indexing action reflects uncovered messages and active jobs", () => {
   const { controls, elements } = loadControls();
@@ -354,4 +280,22 @@ test("renderer routes pushed indexing events into the live job controls", () => 
 
   assert.match(appSource, /indexingControls\.applyProgress\(job\)/);
   assert.match(appSource, /onIndexingProgress\(renderIndexingProgress\)/);
+});
+
+test("queued jobs distinguish a missing provider from a busy worker", () => {
+  const settings = {
+    embeddings: { indexes: [{ embedding_index_id: "default", provider_id: "openai" }] },
+    providers: [{ provider_id: "openai", is_available: false }],
+  };
+  const { controls, elements } = loadControls(null, settings);
+  const job = {
+    job_id: "queued", embedding_index_id: "default", status: "queued",
+    processed_messages: 0, total_messages: 12, stored_chunks: 0,
+  };
+  controls.render([job], 12);
+  const row = elements.get("#indexing-jobs").children[0];
+  assert.match(row.jobParts.phase.textContent, /konfiguraci poskytovatele/);
+  settings.providers[0].is_available = true;
+  controls.render([job], 12);
+  assert.match(row.jobParts.phase.textContent, /volného indexovacího workera/);
 });
