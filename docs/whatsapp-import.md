@@ -65,3 +65,27 @@ Run `python -m benchmarks.whatsapp --messages 100000` to check the order and
 ID digest of a synthetic Czech export. It times the coordinator with a counting
 sink and measures peak Python allocations in a separate pass. Payload generation,
 database writes, network transfers and embedding generation are excluded.
+
+## Verify the import transport
+
+With Node.js 24 and Python dependencies installed, set `POSTGRES_TEST_DSN`
+to a disposable PostgreSQL test database with pgvector available. From the
+repository root, run
+
+```sh
+python -m benchmarks.whatsapp_gateway --messages 20000 --retry
+python -m benchmarks.whatsapp_gateway --messages 1000000
+```
+
+Each run opens temporary loopback ports for the HTTP gateway route and FastAPI,
+imports synthetic text into a separate schema and removes the schema on exit.
+The benchmark uses the desktop HTTP client and a temporary token. It excludes
+interactive login, provider calls, background summary workers and indexing.
+The million-message run can take several minutes and requires several GiB of
+free database storage.
+
+The report includes upload size, milliseconds to first progress, the longest
+gap between updates including the final result, total milliseconds and row
+counts. Verification checks the expected processed, new and duplicate counts,
+distinct positions and per-content occurrence totals. The optional second
+upload must report zero new messages.
