@@ -59,7 +59,12 @@ test("in-flight import locks controls and retry reuses its new conversation ID",
   const { get, chatContext, errors } = fixture();
   const pending = Promise.withResolvers();
   const uploads = [];
-  chatContext.importWhatsAppExport = (options) => { uploads.push(options); return pending.promise; };
+  let progress;
+  chatContext.importWhatsAppExport = (options, callback) => {
+    uploads.push(options);
+    progress = callback;
+    return pending.promise;
+  };
   await get("#select-whatsapp-file-button").click();
   const button = get("#import-whatsapp-button");
   const inFlight = button.click();
@@ -67,8 +72,16 @@ test("in-flight import locks controls and retry reuses its new conversation ID",
   assert.equal(button.disabled, true);
   assert.equal(get("#whatsapp-date-order").disabled, true);
   assert.equal(get("#select-whatsapp-file-button").disabled, true);
+  const status = get("#whatsapp-import-progress");
+  assert.match(status.textContent, /Odesílám/);
+  progress({ processed_count: 0, total_count: null });
+  assert.match(status.textContent, /Ověřuji/);
+  progress({ processed_count: 400, total_count: 801 });
+  assert.match(status.textContent, /400 z 801/);
   pending.reject(new Error("timeout"));
   await inFlight;
+  progress({ processed_count: 800, total_count: 801 });
+  assert.equal(status.textContent, "");
   assert.equal(button.disabled, false);
   chatContext.importWhatsAppExport = async (options) => { uploads.push(options); return {}; };
   await button.click();

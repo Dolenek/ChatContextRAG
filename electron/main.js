@@ -81,8 +81,8 @@ function patchJson(endpoint, body) {
   return backendClient.patch(endpoint, body);
 }
 
-function postMultipart(endpoint, form) {
-  return backendClient.multipart(endpoint, form);
+function postMultipart(endpoint, form, options) {
+  return backendClient.multipart(endpoint, form, options);
 }
 
 function registerIpcHandlers() {

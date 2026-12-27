@@ -3,6 +3,7 @@ const whatsappConversationSelect = document.querySelector("#whatsapp-conversatio
 const whatsappConversationName = document.querySelector("#whatsapp-conversation-name");
 const whatsappDateOrder = document.querySelector("#whatsapp-date-order");
 const whatsappImportButton = document.querySelector("#import-whatsapp-button");
+const whatsappProgress = document.querySelector("#whatsapp-import-progress");
 const whatsappTextEntry = document.querySelector("#whatsapp-text-entry");
 let whatsappUiHost = null;
 let selectedWhatsAppFile = null;
@@ -113,6 +114,13 @@ function updateWhatsAppImportAvailability() {
     || !dateReady || !entryReady || !latestWhatsAppPreview.message_count;
 }
 
+function showWhatsAppProgress({ processed_count: processed, total_count: total }) {
+  if (!whatsappImportPending) return;
+  const text = total == null ? "Ověřuji celý export…"
+    : `Zpracováno ${processed.toLocaleString("cs-CZ")} z ${total.toLocaleString("cs-CZ")} zpráv.`;
+  if (whatsappProgress.textContent !== text) whatsappProgress.textContent = text;
+}
+
 async function importWhatsAppFile() {
   if (whatsappImportButton.disabled || whatsappImportPending) return;
   const existingId = whatsappConversationSelect.value;
@@ -122,6 +130,8 @@ async function importWhatsAppFile() {
   if (!existingId) newWhatsAppConversationId ??= crypto.randomUUID();
   const conversationId = existingId || newWhatsAppConversationId;
   whatsappImportPending = true;
+  whatsappProgress.textContent = "Odesílám export…";
+  whatsappProgress.classList.remove("hidden");
   updateWhatsAppImportAvailability();
   try {
     const result = await window.chatContext.importWhatsAppExport({
@@ -129,7 +139,7 @@ async function importWhatsAppFile() {
       date_order: whatsappDateOrder.value || null,
       timezone_name: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
       text_entry: latestWhatsAppPreview.text_entry || null,
-    });
+    }, showWhatsAppProgress);
     whatsappUiHost.showToast(
       `WhatsApp: nově uloženo ${result.imported_count}, duplicity ${result.duplicate_count}.`,
     );
@@ -141,6 +151,8 @@ async function importWhatsAppFile() {
     whatsappUiHost.showToast(error.message, true);
   } finally {
     whatsappImportPending = false;
+    whatsappProgress.classList.add("hidden");
+    whatsappProgress.textContent = "";
     updateWhatsAppImportAvailability();
   }
 }

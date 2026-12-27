@@ -282,28 +282,9 @@ permission, history, and verification contract is documented in
 
 ## WhatsApp export import
 
-Export an individual or group chat from WhatsApp without binary media when
-possible. The textual export still contains media placeholders.
-
-1. Open **Sources and imports**, choose **WhatsApp export**, and select a UTF-8
-   `.txt` or `.zip` file.
-2. Review the detected message, media-placeholder, and system-event counts.
-3. If the date is ambiguous, select DMY or MDY.
-4. Select an existing WhatsApp conversation for an incremental re-import, or
-   enter a name for a new conversation.
-5. Choose **Importovat a zaindexovat**.
-
-The import is fully validated before a database session is created. The gateway
-and desktop clients allow up to 295 seconds for previews and imports. A proxy
-may time out sooner. After a timeout, retry with the same file and destination.
-Re-import the complete export into the same conversation to repair ordering
-when timestamps coincide. Changed rows can require fresh embeddings.
-
-Re-importing the same export only adds new entries. WhatsApp exports have no
-stable message IDs, so an edited historical entry may be stored as a new message.
-ZIP archives with multiple text entries must identify one entry; binary entries
-are ignored. Text over 50 MiB, invalid UTF-8, unknown formats, and suspicious ZIP
-compression ratios are rejected.
+Select **Sources and imports > WhatsApp export**. Follow the
+[WhatsApp import guide](whatsapp-import.md) for date formats, progress,
+retries, reverse proxy requirements and re-importing the same conversation.
 
 ## Indexing and chat
 

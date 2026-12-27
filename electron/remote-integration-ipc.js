@@ -1,4 +1,4 @@
-const fs = require("node:fs");
+const { whatsappForm, importWithProgress } = require("./whatsapp-upload");
 const path = require("node:path");
 const { dialog, ipcMain, shell } = require("electron");
 const { requireDiscordInviteUrl } = require("./discord-url");
@@ -26,8 +26,9 @@ class RemoteIntegrationIpcController {
     this.ipcMain.handle("whatsapp:select", () => this.selectWhatsAppExport());
     this.ipcMain.handle("whatsapp:preview", (_event, options) =>
       this.sendWhatsAppFile("/imports/whatsapp/preview", options));
-    this.ipcMain.handle("whatsapp:import", (_event, options) =>
-      this.sendWhatsAppFile("/imports/whatsapp", options));
+    this.ipcMain.handle("whatsapp:import", (event, options, requestId) =>
+      importWithProgress(event.sender, requestId, (request) =>
+        this.sendWhatsAppFile("/imports/whatsapp", options, request)));
     this.ipcMain.handle("whatsapp:conversations", () =>
       this.client.get("/whatsapp/conversations"));
   }
@@ -78,16 +79,9 @@ class RemoteIntegrationIpcController {
     return { fileName: path.basename(this.selectedWhatsAppPath) };
   }
 
-  async sendWhatsAppFile(endpoint, options = {}) {
-    if (!this.selectedWhatsAppPath) throw new Error("Nejdřív vyberte WhatsApp export.");
-    const filePath = this.selectedWhatsAppPath;
-    const payload = await fs.promises.readFile(filePath);
-    const form = new FormData();
-    form.append("export_file", new Blob([payload]), path.basename(filePath));
-    for (const [key, value] of Object.entries(options)) {
-      if (value !== null && value !== undefined && value !== "") form.append(key, String(value));
-    }
-    return this.client.multipart(endpoint, form);
+  async sendWhatsAppFile(endpoint, options = {}, request) {
+    const form = await whatsappForm(this.selectedWhatsAppPath, options);
+    return this.client.multipart(endpoint, form, request);
   }
 
   restoreBot() {}

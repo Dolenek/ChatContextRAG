@@ -200,7 +200,12 @@ assets are available before authentication so the login page can load them;
 other renderer files remain protected. The web adapter uses browser file
 selection and multipart requests for WhatsApp exports. Only the latest successful
 preview enables import. Destination, date and file controls are locked during a
-write. Retrying the same selection reuses its new conversation ID. Its runtime capabilities
+write. A live status shows validation followed by processed and total rows.
+Only a final response opens the result panel. Retrying the same selection reuses
+its new conversation ID. Desktop progress is scoped to the requesting window
+and its request ID. See [WhatsApp import](whatsapp-import.md) for recovery.
+
+The web runtime capabilities
 keep the local scanner and desktop connection target hidden. Authenticated GET reads start in
 parallel with the session request; mutations wait for that request to obtain the
 CSRF token. `/api/events` supplies best-effort indexing and bot progress over

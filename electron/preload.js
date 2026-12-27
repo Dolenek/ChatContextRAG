@@ -4,6 +4,16 @@ function createRequestId() {
   return globalThis.crypto.randomUUID();
 }
 
+function importWhatsAppExport(options, onProgress = () => {}) {
+  const requestId = createRequestId();
+  const listener = (_event, progress) => {
+    if (progress.requestId === requestId) onProgress(progress.record);
+  };
+  ipcRenderer.on("whatsapp:progress", listener);
+  return ipcRenderer.invoke("whatsapp:import", options, requestId)
+    .finally(() => ipcRenderer.removeListener("whatsapp:progress", listener));
+}
+
 function createChatRequest(question, history, scope, chatSelection, sessionId) {
   return {
     question, history, scope,
@@ -118,7 +128,7 @@ contextBridge.exposeInMainWorld("chatContext", {
   },
   selectWhatsAppExport: () => ipcRenderer.invoke("whatsapp:select"),
   previewWhatsAppExport: (options) => ipcRenderer.invoke("whatsapp:preview", options),
-  importWhatsAppExport: (options) => ipcRenderer.invoke("whatsapp:import", options),
+  importWhatsAppExport: importWhatsAppExport,
   getWhatsAppConversations: () => ipcRenderer.invoke("whatsapp:conversations"),
   getSettings: () => ipcRenderer.invoke("settings:get"),
   saveProvider: (profile) => ipcRenderer.invoke("settings:provider:save", profile),

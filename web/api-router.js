@@ -2,6 +2,7 @@ const { readBody, readJson, securityHeaders, sendJson } = require("./http-utils"
 const { SettingsRouter } = require("./settings-router");
 const { MigrationRouter } = require("./migration-router");
 const { DiscordRouter } = require("./discord-router");
+const { importErrorRecord, IMPORT_STREAM } = require("../runtime/whatsapp-stream");
 
 class ApiRouter {
   constructor(options) {
@@ -75,9 +76,13 @@ class ApiRouter {
     if (!allowed.has(pathname)) return false;
     const payload = await readBody(request, 101 * 1024 * 1024);
     const backendPath = pathname.slice("/api".length);
-    return this.proxy(response, this.backend.raw("POST", backendPath, payload, {
+    const headers = {
       "Content-Type": request.headers["content-type"] || "application/octet-stream",
-    }));
+    };
+    const upload = (options) => this.backend.raw("POST", backendPath, payload, headers, options);
+    if (backendPath.endsWith("/preview")) return this.proxy(response, upload());
+    if (request.headers.accept === IMPORT_STREAM) return streamImport(response, upload);
+    return this.proxy(response, upload({ onProgress: () => {} }));
   }
 
   async handleBackendFacade(request, response, url) {
@@ -111,6 +116,28 @@ class ApiRouter {
     sendJson(response, 200, body);
     return true;
   }
+}
+
+async function streamImport(response, upload) {
+  const cancellation = new AbortController();
+  const close = () => cancellation.abort();
+  const send = (record) => {
+    if (!response.destroyed && !cancellation.signal.aborted) writeNdjson(response, record);
+  };
+  if (response.destroyed) return true;
+  response.on("close", close);
+  startNdjsonResponse(response);
+  try {
+    const result = await upload({ onProgress: send, signal: cancellation.signal });
+    send({ type: "final", response: result });
+  } catch (error) {
+    const invalid = [400, 422].includes(error?.statusCode);
+    send(importErrorRecord(invalid));
+  } finally {
+    response.off("close", close);
+    if (!response.destroyed) response.end();
+  }
+  return true;
 }
 
 function matchBackendRoute(method, pathname) {
