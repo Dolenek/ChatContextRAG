@@ -1,7 +1,8 @@
-from typing import Optional
+from typing import Annotated, Optional
 
-from fastapi import FastAPI, File, Form, Query, UploadFile
+from fastapi import FastAPI, File, Form, Header, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import StreamingResponse
 
 from backend.models import (
     FinishIngestionRequest, HealthResponse, ImportRequest, ImportResponse,
@@ -9,6 +10,7 @@ from backend.models import (
     IntegrationSyncState, SourceConversationView, WhatsAppImportPreview,
     WhatsAppImportResponse,
 )
+from backend.whatsapp_stream import import_records
 
 
 def register_ingestion_routes(application, ingestion_service, whatsapp_importer) -> None:
@@ -76,7 +78,10 @@ def _register_whatsapp_routes(application: FastAPI, whatsapp_importer) -> None:
             timezone_name, text_entry,
         )
 
-    @application.post("/imports/whatsapp", response_model=WhatsAppImportResponse)
+    @application.post(
+        "/imports/whatsapp", response_model=WhatsAppImportResponse,
+        responses={200: {"content": {"application/x-ndjson": {}}}},
+    )
     async def import_whatsapp_export(
         export_file: UploadFile = File(),
         conversation_id: str = Form(min_length=1, max_length=256),
@@ -84,13 +89,19 @@ def _register_whatsapp_routes(application: FastAPI, whatsapp_importer) -> None:
         date_order: Optional[str] = Form(default=None),
         timezone_name: str = Form(default="UTC"),
         text_entry: Optional[str] = Form(default=None),
-    ) -> WhatsAppImportResponse:
+        accept: Annotated[Optional[str], Header()] = None,
+    ):
         payload = await _read_import_file(export_file)
-        return await run_in_threadpool(
-            whatsapp_importer.import_export,
+        arguments = (
             payload, export_file.filename or "export.txt", conversation_id,
             conversation_label, date_order, timezone_name, text_entry,
         )
+        if accept == "application/x-ndjson":
+            return StreamingResponse(
+                import_records(whatsapp_importer, arguments), media_type=accept,
+                headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+            )
+        return await run_in_threadpool(whatsapp_importer.import_export, *arguments)
 
 
 def _register_session_routes(application: FastAPI, ingestion_service) -> None:

@@ -38,7 +38,8 @@ The gateway exposes an explicit allowlist rather than every FastAPI route:
 - `POST /imports/whatsapp` validates a multipart export before writing batches.
   Eligible indexes are queued on success. A storage failure stops the session
   without queuing a partial job. Previously committed batches remain in the
-  archive and can be retried with the same conversation ID.
+  archive and can be retried with the same conversation ID. Clients can request
+  [streaming progress](#whatsapp-import-progress).
 - `GET /indexing/jobs?status=active` returns every queued and running job in one
   bounded query. `GET /indexing/jobs/{id}`, retry, cancel, and pending endpoints
   manage individual jobs. Job views include source type plus conversation and
@@ -85,3 +86,25 @@ recovery are documented in [Persistent UI read model](ui-read-model.md).
 Electron Local. Browser sessions receive `403` even with valid CSRF.
 `/internal/migration-exports` requires the internal token and is absent from the
 gateway allowlist.
+
+## WhatsApp import progress
+
+`POST /imports/whatsapp` and the gateway route `POST /api/imports/whatsapp`
+accept the same multipart fields with or without progress. The default response
+is JSON. Send `Accept: application/x-ndjson` to opt in to one JSON record per
+line after upload. The preview endpoint always returns JSON. Check HTTP status
+first because authentication, file size and form validation can fail before
+the stream starts.
+
+- `progress` reports `processed_count` and `total_count`. The latter is null
+  until validation succeeds. Samples include duplicates from committed batches
+  and can repeat about once per second or skip intermediate counts.
+- `final` contains the complete JSON result in `response`. This is the only
+  success signal. The processed count alone cannot confirm session completion.
+- `error` has a safe `detail` and a code of `invalid_export` or `import_failed`.
+  Treat a truncated stream without a terminal record as an unknown outcome.
+
+Disconnection requests a cooperative stop at validation or batch boundaries.
+Committed batches remain. Stopped sessions skip automatic indexing. The session
+can still complete if disconnection occurs during finalization. Follow the
+[retry procedure](whatsapp-import.md#timeouts-and-retries) in either case.
